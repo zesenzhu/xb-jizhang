@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 
 export class NoteSuggestionsQueryDto {
   @IsOptional()
@@ -8,4 +8,8 @@ export class NoteSuggestionsQueryDto {
   @Min(1)
   @Max(10)
   limit = 10;
+
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string;
 }

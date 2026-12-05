@@ -973,6 +973,51 @@ describe('TransactionService', () => {
     expect(dependencies.prisma.$queryRaw).toHaveBeenCalled();
   });
 
+  it('给定一级分类查询备注候选，当分类属于当前账本，则校验分类并按分类上下文查询', async () => {
+    const dependencies = createService();
+    const rows = [{ text: '早餐', lastUsedAt: new Date('2026-11-08T08:00:00.000Z') }];
+    dependencies.prisma.ledgerMember.findUnique.mockResolvedValue({ role: 'VIEWER', status: 'ACTIVE' });
+    dependencies.prisma.category.findFirst.mockResolvedValue({
+      id: '00000000-0000-0000-0000-000000000001',
+      type: 'EXPENSE',
+      parentId: null,
+    });
+    dependencies.prisma.$queryRaw.mockResolvedValue(rows);
+
+    const result = await dependencies.service.getNoteSuggestions(
+      userId,
+      ledgerId,
+      10,
+      '00000000-0000-0000-0000-000000000001',
+    );
+
+    expect(result).toEqual({ items: rows });
+    expect(dependencies.prisma.category.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: '00000000-0000-0000-0000-000000000001',
+        ledgerId,
+      },
+      select: { id: true, type: true, parentId: true },
+    });
+    expect(dependencies.prisma.$queryRaw).toHaveBeenCalled();
+  });
+
+  it('给定不存在或跨账本分类，当查询备注候选，则返回资源不存在且不执行候选查询', async () => {
+    const dependencies = createService();
+    dependencies.prisma.ledgerMember.findUnique.mockResolvedValue({ role: 'VIEWER', status: 'ACTIVE' });
+    dependencies.prisma.category.findFirst.mockResolvedValue(null);
+
+    await expect(
+      dependencies.service.getNoteSuggestions(
+        userId,
+        ledgerId,
+        10,
+        '00000000-0000-0000-0000-000000000099',
+      ),
+    ).rejects.toMatchObject({ response: expect.objectContaining({ code: 40421 }) });
+    expect(dependencies.prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
   it('给定无时区偏移的时间，当创建账单，则返回参数错误且不写数据库', async () => {
     const dependencies = createService();
     dependencies.prisma.ledgerMember.findUnique.mockResolvedValue({ role: 'EDITOR', status: 'ACTIVE' });

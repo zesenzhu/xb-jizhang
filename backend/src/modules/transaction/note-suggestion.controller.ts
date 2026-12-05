@@ -19,7 +19,12 @@ export class NoteSuggestionController {
     @Param('ledgerId') ledgerId: string,
     @Query() query: NoteSuggestionsQueryDto,
   ) {
-    return this.transactionService.getNoteSuggestions(user.id, ledgerId, query.limit);
+    return this.transactionService.getNoteSuggestions(
+      user.id,
+      ledgerId,
+      query.limit,
+      query.categoryId,
+    );
   }
 }
 

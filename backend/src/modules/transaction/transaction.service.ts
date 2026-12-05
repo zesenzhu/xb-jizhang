@@ -370,27 +370,78 @@ export class TransactionService {
     userId: string,
     ledgerId: string,
     limit = 10,
+    categoryId?: string,
   ): Promise<{ items: NoteSuggestion[] }> {
     const member = await this.getMembership(userId, ledgerId);
     if (!member || member.status !== 'ACTIVE') throw this.notFoundException();
 
+    let categoryContext:
+      | { id: string; type: 'EXPENSE' | 'INCOME'; parentId: string | null }
+      | undefined;
+    if (categoryId !== undefined) {
+      const category = await this.prisma.category.findFirst({
+        where: { id: categoryId, ledgerId },
+        select: { id: true, type: true, parentId: true },
+      });
+      if (!category || (category.type !== 'EXPENSE' && category.type !== 'INCOME')) {
+        throw this.notFoundException();
+      }
+      categoryContext = category;
+    }
+
+    // 分类上下文只决定优先级；同一收支类型的其他分类也要参与补足，不能在这里提前过滤掉。
+    const categoryFilter = categoryContext
+      ? Prisma.sql`t.type = ${categoryContext.type}`
+      : Prisma.sql`TRUE`;
+    const priorityExpression = categoryContext
+      ? categoryContext.parentId === null
+        ? Prisma.sql`
+            CASE
+              WHEN c.id = ${categoryContext.id} OR c.parent_id = ${categoryContext.id} THEN 0
+              WHEN t.type = ${categoryContext.type} AND t.category_id IS NULL THEN 2
+              ELSE 1
+            END
+          `
+        : Prisma.sql`
+            CASE
+              WHEN c.id = ${categoryContext.id} THEN 0
+              WHEN c.id = ${categoryContext.parentId} OR c.parent_id = ${categoryContext.parentId} THEN 1
+              WHEN t.type = ${categoryContext.type} AND t.category_id IS NULL THEN 3
+              ELSE 2
+            END
+          `
+      : Prisma.sql`0`;
+
     const rows = await this.prisma.$queryRaw<NoteSuggestion[]>(Prisma.sql`
+      WITH candidate_rows AS (
+        SELECT
+          btrim(t.note) AS text,
+          t.note_updated_at AS last_used_at,
+          t.created_at,
+          ${priorityExpression} AS priority
+        FROM "transaction" AS t
+        LEFT JOIN category AS c
+          ON c.id = t.category_id AND c.ledger_id = t.ledger_id
+        WHERE t.ledger_id = ${ledgerId}
+          AND t.created_by_id = ${userId}
+          AND t.deleted_at IS NULL
+          AND t.note IS NOT NULL
+          AND t.note_updated_at IS NOT NULL
+          AND btrim(t.note) <> ''
+          AND char_length(btrim(t.note)) <= 200
+          AND ${categoryFilter}
+      ), deduplicated AS (
+        SELECT DISTINCT ON (text)
+          text,
+          last_used_at,
+          created_at,
+          priority
+        FROM candidate_rows
+        ORDER BY text, priority, last_used_at DESC, created_at DESC
+      )
       SELECT text, last_used_at AS "lastUsedAt"
-      FROM (
-        SELECT DISTINCT ON (btrim(note))
-          btrim(note) AS text,
-          note_updated_at AS last_used_at
-        FROM "transaction"
-        WHERE ledger_id = ${ledgerId}
-          AND created_by_id = ${userId}
-          AND deleted_at IS NULL
-          AND note IS NOT NULL
-          AND note_updated_at IS NOT NULL
-          AND btrim(note) <> ''
-          AND char_length(btrim(note)) <= 200
-        ORDER BY btrim(note), note_updated_at DESC, created_at DESC
-      ) AS suggestions
-      ORDER BY last_used_at DESC
+      FROM deduplicated
+      ORDER BY priority, last_used_at DESC, created_at DESC
       LIMIT ${limit}
     `);
     return { items: rows };
