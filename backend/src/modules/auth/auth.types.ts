@@ -62,6 +62,7 @@ export interface LoginResult extends AuthSessionResult {
 export interface AccessTokenPayload {
   sub: string;
   type: 'access';
+  aud: 'app';
 }
 
 export function toSafeUser(user: Pick<User, keyof SafeUser>): SafeUser {

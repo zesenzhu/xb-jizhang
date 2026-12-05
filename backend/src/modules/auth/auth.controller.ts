@@ -8,7 +8,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import type { CookieOptions, Response } from 'express';
+import type { Response } from 'express';
 import type { AuthenticatedRequest } from '../../common/auth/authenticated-request';
 import { AuthService } from './auth.service';
 import { getPositiveSeconds } from './auth.config';
@@ -16,6 +16,7 @@ import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from './auth.guard';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ConfigService } from '@nestjs/config';
+import { clearAuthCookies, getAuthCookieOptions } from './auth-cookie';
 
 @Controller('auth')
 export class AuthController {
@@ -99,20 +100,10 @@ export class AuthController {
   }
 
   private clearSessionCookies(response: Response): void {
-    response.clearCookie(ACCESS_TOKEN_COOKIE, this.cookieOptions(0));
-    response.clearCookie(REFRESH_TOKEN_COOKIE, {
-      ...this.cookieOptions(0),
-      path: '/api/auth',
-    });
+    clearAuthCookies(response);
   }
 
-  private cookieOptions(maxAgeSeconds: number): CookieOptions {
-    return {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: maxAgeSeconds * 1000,
-    };
+  private cookieOptions(maxAgeSeconds: number) {
+    return getAuthCookieOptions(maxAgeSeconds);
   }
 }

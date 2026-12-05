@@ -150,7 +150,7 @@ describe('AuthService', () => {
     expect(typeof result.refreshToken).toBe('string');
     expect(dependencies.jwtService.signAsync).toHaveBeenCalledWith(
       { sub: 'user-1', type: 'access' },
-      { secret: 'test-secret', expiresIn: 900 },
+      { secret: 'test-secret', expiresIn: 900, audience: 'app' },
     );
   });
 
@@ -214,7 +214,7 @@ describe('AuthService', () => {
       id: 'session-1',
       tokenHash: createHash('sha256').update(refreshToken).digest('hex'),
       userId: 'user-1',
-      expiresAt: new Date('2026-11-30T08:00:00.000Z'),
+      expiresAt: new Date('2027-11-30T08:00:00.000Z'),
       revokedAt: null,
       replacedBySessionId: null,
       user: safeUser,

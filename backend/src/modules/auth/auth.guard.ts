@@ -27,8 +27,9 @@ export class AuthGuard implements CanActivate {
     try {
       const payload = await this.jwtService.verifyAsync<AccessTokenPayload>(token, {
         secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
+        audience: 'app',
       });
-      if (payload.type !== 'access' || !payload.sub) {
+      if (payload.type !== 'access' || payload.aud !== 'app' || !payload.sub) {
         throw new UnauthorizedException('登录状态已失效');
       }
       request.user = { id: payload.sub };

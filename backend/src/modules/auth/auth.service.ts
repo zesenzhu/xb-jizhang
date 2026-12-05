@@ -286,7 +286,7 @@ export class AuthService {
     const secret = this.configService.getOrThrow<string>('JWT_ACCESS_SECRET');
     return this.jwtService.signAsync(
       { sub: userId, type: 'access' },
-      { secret, expiresIn: ttlSeconds },
+      { secret, expiresIn: ttlSeconds, audience: 'app' },
     );
   }
 

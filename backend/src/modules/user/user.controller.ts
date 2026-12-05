@@ -1,9 +1,11 @@
-import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import type { AuthUser } from '../../common/auth/authenticated-request';
 import { AuthGuard } from '../auth/auth.guard';
 import { ChangePasswordDto } from '../auth/dto/change-password.dto';
 import { AuthService } from '../auth/auth.service';
+import { clearAuthCookies } from '../auth/auth-cookie';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UserService } from './user.service';
 
@@ -26,8 +28,13 @@ export class UserController {
   }
 
   @Patch('me/password')
-  async changePassword(@CurrentUser() user: AuthUser, @Body() dto: ChangePasswordDto): Promise<null> {
+  async changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ChangePasswordDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<null> {
     await this.authService.changePassword(user.id, dto);
+    clearAuthCookies(response);
     return null;
   }
 }
