@@ -34,3 +34,7 @@ description: Use when adding or changing NestJS modules, Prisma models, DTOs, au
 ## 验证重点
 
 新增或修改业务后至少覆盖：无成员访问、角色越权、重复幂等请求、并发修改、软删除过滤、跨账本 ID 越权和金额边界。
+
+## 技术讲解
+
+用户通过项目学习后端。涉及实质性技术设计或业务逻辑变更时，按 [后端协作规范的技术讲解要求](../feature-delivery-workflow/references/后端协作规范.md#技术讲解与学习)，结合本次实际代码说明设计理由、请求与数据流、关键逻辑和验证。此要求也适用于迭代之外的后端开发任务，讲解深度按改动复杂度调整。
