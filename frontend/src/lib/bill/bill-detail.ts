@@ -105,6 +105,7 @@ export function toBillDetailView(
 }
 
 export interface DetailPermissions {
+  canCopy: boolean;
   canEdit: boolean;
   canDelete: boolean;
 }
@@ -119,11 +120,15 @@ export function resolveDetailPermissions(
   currentUserId: string | null,
 ): DetailPermissions {
   if (role === 'VIEWER' || role === undefined) {
-    return { canEdit: false, canDelete: false };
+    return { canCopy: false, canEdit: false, canDelete: false };
   }
   if (role === 'OWNER') {
-    return { canEdit: true, canDelete: true };
+    return { canCopy: true, canEdit: true, canDelete: true };
   }
   // EDITOR：可编辑，仅可删除自己创建的
-  return { canEdit: true, canDelete: currentUserId !== null && bill.createdById === currentUserId };
+  return {
+    canCopy: true,
+    canEdit: true,
+    canDelete: currentUserId !== null && bill.createdById === currentUserId,
+  };
 }

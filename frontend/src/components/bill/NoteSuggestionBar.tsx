@@ -5,6 +5,7 @@ import type { NoteSuggestion } from '@/lib/api/transaction-types';
 
 export interface NoteSuggestionBarProps {
   suggestions: readonly NoteSuggestion[];
+  isCached?: boolean;
   onSelect: (text: string) => void;
 }
 
@@ -14,25 +15,26 @@ export interface NoteSuggestionBarProps {
  */
 export function NoteSuggestionBar({
   suggestions,
+  isCached = false,
   onSelect,
 }: NoteSuggestionBarProps): React.JSX.Element | null {
   if (suggestions.length === 0) return null;
 
   return (
-    <div
-      className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      aria-label="历史备注候选"
-    >
-      {suggestions.map((suggestion) => (
-        <button
-          key={suggestion.text}
-          type="button"
-          onClick={() => onSelect(suggestion.text)}
-          className="shrink-0 rounded-full border border-app-border bg-app-card px-2.5 py-1 text-[11px] text-text-muted active:scale-95"
-        >
-          {suggestion.text}
-        </button>
-      ))}
+    <div className="flex min-w-0 items-center gap-1.5" aria-label="历史备注候选">
+      {isCached && <span className="shrink-0 text-[10px] text-text-tertiary">本地缓存</span>}
+      <div className="flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {suggestions.map((suggestion) => (
+          <button
+            key={suggestion.text}
+            type="button"
+            onClick={() => onSelect(suggestion.text)}
+            className="shrink-0 rounded-full border border-app-border bg-app-card px-2.5 py-1 text-[11px] text-text-muted active:scale-95"
+          >
+            {suggestion.text}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

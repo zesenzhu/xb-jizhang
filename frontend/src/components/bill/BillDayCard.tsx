@@ -3,14 +3,37 @@ import { ChevronDown } from 'lucide-react';
 import { cn, formatCentsToYuan } from '@/lib/utils';
 import type { TransactionSummary } from '@/lib/api/transaction-types';
 import type { BillDayGroup } from '@/lib/bill/bill-group';
-import { BillRow } from './BillRow';
+import { SwipeableBillRow } from './SwipeableBillRow';
+import type { SwipeDirection } from '@/lib/bill/swipe-gesture';
+import { resolveDetailPermissions } from '@/lib/bill/bill-detail';
 
 export interface BillDayCardProps {
   group: BillDayGroup;
   onSelectBill?: (bill: TransactionSummary) => void;
+  memberRole?: 'OWNER' | 'EDITOR' | 'VIEWER';
+  currentUserId?: string | null;
+  expandedBillId?: string | null;
+  expandedDirection?: SwipeDirection;
+  copyingBillId?: string | null;
+  onExpandedChange?: (billId: string, direction: SwipeDirection) => void;
+  onCopyBill?: (bill: TransactionSummary) => void;
+  onEditBill?: (bill: TransactionSummary) => void;
+  onDeleteBill?: (bill: TransactionSummary) => void;
 }
 
-export function BillDayCard({ group, onSelectBill }: BillDayCardProps): React.JSX.Element {
+export function BillDayCard({
+  group,
+  onSelectBill,
+  memberRole,
+  currentUserId = null,
+  expandedBillId = null,
+  expandedDirection = null,
+  copyingBillId = null,
+  onExpandedChange,
+  onCopyBill,
+  onEditBill,
+  onDeleteBill,
+}: BillDayCardProps): React.JSX.Element {
   const [collapsed, setCollapsed] = React.useState(false);
   const hasExpense = group.expenseCents > 0;
   const hasIncome = group.incomeCents > 0;
@@ -41,10 +64,19 @@ export function BillDayCard({ group, onSelectBill }: BillDayCardProps): React.JS
       {!collapsed && (
         <div className="divide-y divide-app-divider overflow-hidden rounded-2xl border border-app-border bg-app-card shadow-xs">
           {group.items.map((bill) => (
-            <BillRow
+            <SwipeableBillRow
               key={bill.id}
               bill={bill}
-              onClick={onSelectBill}
+              expanded={expandedBillId === bill.id ? expandedDirection : null}
+              canCopy={resolveDetailPermissions(memberRole, bill, currentUserId).canCopy}
+              canEdit={resolveDetailPermissions(memberRole, bill, currentUserId).canEdit}
+              canDelete={resolveDetailPermissions(memberRole, bill, currentUserId).canDelete}
+              copyPending={copyingBillId === bill.id}
+              onExpandedChange={(direction) => onExpandedChange?.(bill.id, direction)}
+              onClick={(selectedBill) => onSelectBill?.(selectedBill)}
+              onCopy={(selectedBill) => onCopyBill?.(selectedBill)}
+              onEdit={(selectedBill) => onEditBill?.(selectedBill)}
+              onDelete={(selectedBill) => onDeleteBill?.(selectedBill)}
             />
           ))}
         </div>

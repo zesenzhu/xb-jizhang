@@ -86,11 +86,15 @@ void (async () => {
     });
 
     const { getNoteSuggestions } = await import('../src/lib/api/transaction-api');
-    const noteResult = await getNoteSuggestions('ledger-1', 10);
+    const noteResult = await getNoteSuggestions('ledger-1', {
+      limit: 10,
+      type: 'INCOME',
+      categoryId: 'category-salary',
+    });
     assert.equal(noteResult.items[0]?.text, '午餐');
     assert.equal(captured.at(-1)?.method, 'get');
     assert.equal(captured.at(-1)?.url, '/ledgers/ledger-1/note-suggestions');
-    assert.deepEqual(captured.at(-1)?.params, { limit: 10 });
+    assert.deepEqual(captured.at(-1)?.params, { limit: 10, categoryId: 'category-salary' });
 
     console.log('transaction api contract passed');
   } finally {

@@ -50,6 +50,7 @@ export interface BillFormBodyProps {
   /** 分类管理（OWNER）：传 session 才渲染「＋」与「管理」 */
   categoryManage?: CategoryManageSession;
   noteSuggestions?: readonly NoteSuggestion[];
+  noteSuggestionsCached?: boolean;
   attachmentDrafts?: readonly AttachmentDraft[];
   existingAttachmentCount?: number;
   onOpenAttachmentPicker?: () => void;
@@ -100,6 +101,7 @@ export function BillFormBody({
   submitDisabled,
   categoryManage,
   noteSuggestions = [],
+  noteSuggestionsCached = false,
   attachmentDrafts = [],
   existingAttachmentCount = 0,
   onOpenAttachmentPicker,
@@ -305,6 +307,7 @@ export function BillFormBody({
               onNoteChange={(note) => dispatch({ kind: 'setNote', note })}
               timeError={state.timeError}
               suggestions={noteSuggestions}
+              suggestionsCached={noteSuggestionsCached}
               onEditingChange={handleEditingChange}
             />
           </div>

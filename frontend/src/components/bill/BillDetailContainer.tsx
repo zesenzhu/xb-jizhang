@@ -16,7 +16,6 @@ import {
   getTransaction,
   updateTransaction,
 } from '@/lib/api/transaction-api';
-import { getNoteSuggestions } from '@/lib/api/note-api';
 import { getLedgerMembers } from '@/lib/api/member-api';
 import { getCategories } from '@/lib/api/category-api';
 import { getAccounts } from '@/lib/api/account-api';
@@ -29,6 +28,7 @@ import {
 } from '@/lib/bill/bill-detail';
 import {
   billFormFromTransaction,
+  billFormFromTransactionForCopy,
   billFormReducer,
   type BillFormState,
 } from '@/lib/bill/bill-form';
@@ -43,6 +43,7 @@ import { AccountPickerSheet } from './AccountPickerSheet';
 import { PayerPickerSheet } from './PayerPickerSheet';
 import { SheetTypeSegment } from './SheetTypeSegment';
 import { X } from 'lucide-react';
+import { useNoteSuggestions } from '@/lib/bill/use-note-suggestions';
 import {
   attachmentCacheKey,
   deleteAttachmentCache,
@@ -59,6 +60,9 @@ export interface BillDetailContainerProps {
   memberRole: 'OWNER' | 'EDITOR' | 'VIEWER' | undefined;
   /** 删除成功后回调，用于列表滚动/提示 */
   onDeleted?: () => void;
+  onCopy?: (form: BillFormState) => void;
+  startEditing?: boolean;
+  startDeleting?: boolean;
 }
 
 /**
@@ -74,6 +78,9 @@ export function BillDetailContainer({
   billId,
   memberRole,
   onDeleted,
+  onCopy,
+  startEditing = false,
+  startDeleting = false,
 }: BillDetailContainerProps): React.JSX.Element {
   const queryClient = useQueryClient();
   const currentUser = useUserAuthStore((store) => store.currentUser);
@@ -94,12 +101,6 @@ export function BillDetailContainer({
     }),
   );
   const [deleteOpen, setDeleteOpen] = React.useState(false);
-  const noteSuggestionsQuery = useQuery({
-    queryKey: queryKeys.transactions.noteSuggestions(ledgerId),
-    queryFn: () => getNoteSuggestions(ledgerId, 10),
-    staleTime: queryStaleTime.noteSuggestions,
-    enabled: open && editing && Boolean(ledgerId),
-  });
   const [accountPickerOpen, setAccountPickerOpen] = React.useState(false);
   const [payerPickerOpen, setPayerPickerOpen] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
@@ -108,10 +109,19 @@ export function BillDetailContainer({
   const [deletingAttachmentId, setDeletingAttachmentId] = React.useState<string | null>(null);
   const [attachmentError, setAttachmentError] = React.useState<string | null>(null);
   const [attachmentDrafts, setAttachmentDrafts] = React.useState<AttachmentDraft[]>([]);
+  const [startedAction, setStartedAction] = React.useState<string | null>(null);
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const attachmentInputRef = React.useRef<HTMLInputElement | null>(null);
   const attachmentObjectUrlsRef = React.useRef<Set<string>>(new Set());
   const detailOpenRef = React.useRef(open);
+  const noteSuggestionsQuery = useNoteSuggestions({
+    userId: currentUser?.id ?? null,
+    ledgerId,
+    type: form.type,
+    categoryId: form.categoryId,
+    isOnline,
+    enabled: open && editing,
+  });
 
   const clearAttachmentDrafts = React.useCallback((): void => {
     setAttachmentDrafts((drafts) => {
@@ -185,7 +195,7 @@ export function BillDetailContainer({
     () =>
       bill
         ? resolveDetailPermissions(memberRole, bill, currentUser?.id ?? null)
-        : { canEdit: false, canDelete: false },
+        : { canCopy: false, canEdit: false, canDelete: false },
     [bill, memberRole, currentUser],
   );
 
@@ -206,13 +216,14 @@ export function BillDetailContainer({
     setWasOpen(open);
     if (!open) {
       leaveEdit();
+      setStartedAction(null);
       setConflict(false);
       setDeleteError(null);
       setCategoryError(false);
     }
   }
 
-  const startEdit = (): void => {
+  const startEdit = React.useCallback((): void => {
     if (!bill) return;
     // 直接灌入一次完整状态：reset 只能带少数字段，无法预填金额/商家/备注。
     dispatch({ kind: 'hydrate', state: billFormFromTransaction(bill) });
@@ -221,7 +232,30 @@ export function BillDetailContainer({
     setAttachmentError(null);
     clearAttachmentDrafts();
     setEditing(true);
-  };
+  }, [bill, clearAttachmentDrafts]);
+
+  const copyBill = React.useCallback((): void => {
+    if (!bill || !permissions.canCopy) return;
+    onCopy?.(
+      billFormFromTransactionForCopy(bill, {
+        now: new Date(),
+        currentUserId: currentUser?.id ?? null,
+      }),
+    );
+  }, [bill, currentUser?.id, onCopy, permissions.canCopy]);
+
+  const requestedAction = startEditing ? 'edit' : startDeleting ? 'delete' : 'view';
+  const actionKey = bill ? `${bill.id}:${requestedAction}` : null;
+  // 详情数据是异步到达的，使用渲染期状态切换保证列表按钮打开后直接进入目标流程，
+  // 避免 effect 先渲染详情再同步改 state 造成一帧闪烁。
+  if (open && actionKey && actionKey !== startedAction) {
+    setStartedAction(actionKey);
+    if (startEditing && !editing && permissions.canEdit) startEdit();
+    if (startDeleting && !deleteOpen && permissions.canDelete) {
+      setDeleteError(null);
+      setDeleteOpen(true);
+    }
+  }
 
   const addAttachmentFiles = (fileList: FileList | null): void => {
     if (!fileList) return;
@@ -473,7 +507,9 @@ export function BillDetailContainer({
         view={view}
         conflict={conflict}
         canEdit={permissions.canEdit}
+        canCopy={permissions.canCopy}
         canDelete={permissions.canDelete}
+        onCopy={copyBill}
         onEdit={startEdit}
         onDelete={() => {
           setDeleteError(null);
@@ -568,6 +604,7 @@ export function BillDetailContainer({
           onRetryAttachments={() => void retryAttachments()}
           attachmentsDisabled={form.submitting}
           noteSuggestions={noteSuggestionsQuery.data?.items ?? []}
+          noteSuggestionsCached={noteSuggestionsQuery.data?.source === 'cache'}
           submitDisabled={
             parseAmountText(form.amountText).cents === null || Boolean(form.timeError) || !isOnline
           }

@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { billFormReducer, createInitialBillForm, NOTE_MAX_LENGTH } from '../src/lib/bill/bill-form';
+import {
+  billFormFromTransactionForCopy,
+  billFormReducer,
+  createInitialBillForm,
+  NOTE_MAX_LENGTH,
+} from '../src/lib/bill/bill-form';
 
 const base = createInitialBillForm({
   now: new Date('2026-11-04T10:00:00.000Z'),
@@ -116,5 +121,27 @@ assert.equal(reopened.submitting, false);
 assert.equal(reopened.isDirty, false);
 assert.equal(reopened.occurredAt, '2026-11-04T12:00:00.000Z');
 assert.notEqual(reopened.clientRequestId, draft.clientRequestId, '重开必须换新幂等键');
+
+const copied = billFormFromTransactionForCopy(
+  {
+    type: 'EXPENSE',
+    amountCents: 1680,
+    categoryId: 'cat-food',
+    occurredAt: '2026-10-01T01:00:00.000Z',
+    accountId: 'acc-1',
+    title: '早餐',
+    note: '豆浆',
+    payerId: 'old-payer',
+    clientRequestId: 'old-request',
+  },
+  { now: new Date('2026-11-04T12:34:56.000Z'), currentUserId: 'current-user' },
+);
+assert.equal(copied.occurredAt, '2026-11-04T12:34:56.000Z');
+assert.equal(copied.payerId, 'current-user');
+assert.equal(copied.amountText, '16.80');
+assert.equal(copied.title, '早餐');
+assert.equal(copied.note, '豆浆');
+assert.notEqual(copied.clientRequestId, 'old-request');
+assert.equal(copied.isDirty, false);
 
 console.log('bill form contract passed');

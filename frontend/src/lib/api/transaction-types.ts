@@ -131,3 +131,10 @@ export interface NoteSuggestion {
 export interface NoteSuggestionsResponse {
   items: NoteSuggestion[];
 }
+
+/** 备注候选的筛选上下文；`type` 暂时只参与前端缓存，不发送给当前 API。 */
+export interface NoteSuggestionQuery {
+  limit?: number;
+  categoryId?: string | null;
+  type?: TransactionType;
+}

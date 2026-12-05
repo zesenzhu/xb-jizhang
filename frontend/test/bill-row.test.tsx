@@ -3,6 +3,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TransactionSummary } from '../src/lib/api/transaction-types';
 import { BillRow } from '../src/components/bill/BillRow';
+import { SwipeableBillRow } from '../src/components/bill/SwipeableBillRow';
 
 const bill: TransactionSummary = {
   id: 'bill-1',
@@ -62,5 +63,39 @@ assert.match(markup, /<svg[^>]*aria-hidden="true"/, '账单列表应显示分类
 assert.ok(!markup.includes('>娱<\/span>'), '分类图标可用时不应显示分类首字');
 assert.match(markup, /纸夹|1/, '带附件的账单列表仍应显示附件数量');
 assert.ok(!markup.includes('receipt.jpg'), '附件文件名不应替代分类 Icon');
+
+const copyActions = renderToStaticMarkup(React.createElement(SwipeableBillRow, {
+  bill,
+  expanded: 'right',
+  canCopy: true,
+  canEdit: false,
+  canDelete: false,
+  onExpandedChange: () => undefined,
+  onClick: () => undefined,
+  onCopy: () => undefined,
+  onEdit: () => undefined,
+  onDelete: () => undefined,
+}));
+assert.match(copyActions, /复制账单/);
+assert.match(copyActions, />复制<\/button>/);
+assert.ok(!copyActions.includes('复制并记账'));
+assert.ok(!copyActions.includes('编辑账单'));
+assert.ok(!copyActions.includes('删除账单'));
+
+const manageActions = renderToStaticMarkup(React.createElement(SwipeableBillRow, {
+  bill,
+  expanded: 'left',
+  canCopy: false,
+  canEdit: true,
+  canDelete: true,
+  onExpandedChange: () => undefined,
+  onClick: () => undefined,
+  onCopy: () => undefined,
+  onEdit: () => undefined,
+  onDelete: () => undefined,
+}));
+assert.match(manageActions, /编辑账单/);
+assert.match(manageActions, /删除账单/);
+assert.ok(!manageActions.includes('复制账单'));
 
 console.log('bill row category icon contract passed');

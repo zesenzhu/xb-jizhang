@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { AlertTriangle, Loader2, Pencil, Trash2 } from 'lucide-react';
+import { AlertTriangle, Copy, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { BillDetailFields } from './BillDetailFields';
@@ -19,7 +19,9 @@ export interface BillDetailSheetProps {
   /** 版本冲突提示；存在时优先展示冲突条 */
   conflict: boolean;
   canEdit: boolean;
+  canCopy: boolean;
   canDelete: boolean;
+  onCopy: () => void;
   onEdit: () => void;
   onDelete: () => void;
   onReload: () => void;
@@ -44,7 +46,9 @@ export function BillDetailSheet({
   view,
   conflict,
   canEdit,
+  canCopy,
   canDelete,
+  onCopy,
   onEdit,
   onDelete,
   onReload,
@@ -168,6 +172,18 @@ export function BillDetailSheet({
               </button>
             ) : (
               <span className="flex-1" />
+            )}
+
+            {canCopy && (
+              <button
+                type="button"
+                onClick={onCopy}
+                aria-label="复制"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-app-border py-2.5 text-sm font-semibold text-text-main active:scale-[0.98]"
+              >
+                <Copy size={15} />
+                复制
+              </button>
             )}
 
             {canEdit && (

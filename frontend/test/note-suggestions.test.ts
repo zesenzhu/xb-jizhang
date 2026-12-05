@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getNoteSuggestions } from '../src/lib/api/note-api';
 import { userClient } from '../src/lib/api/user-client';
+import { loadNoteSuggestions } from '../src/lib/bill/use-note-suggestions';
 
 /**
  * 历史备注候选契约。
@@ -41,10 +42,13 @@ void (async () => {
     };
 
     // 默认取 10 条，路径必须落在账本下而不是全局备注。
-    const result = await getNoteSuggestions('ledger-1');
+    const result = await getNoteSuggestions('ledger-1', {
+      type: 'EXPENSE',
+      categoryId: 'category-food',
+    });
     assert.equal(requests[0]?.method, 'get');
     assert.equal(requests[0]?.url, '/ledgers/ledger-1/note-suggestions');
-    assert.deepEqual(requests[0]?.params, { limit: 10 });
+    assert.deepEqual(requests[0]?.params, { limit: 10, categoryId: 'category-food' });
     // 顺序必须原样透传，前端不得按文本或时间重排。
     assert.deepEqual(result.items.map((item) => item.text), ['午餐', '地铁通勤']);
 
@@ -75,11 +79,48 @@ void (async () => {
     '候选栏需要可读名称',
   );
 
-  // 抽屉侧契约：只请求 10 条，保证与服务端上限一致。
-  const sheet = readFileSync(join(srcRoot, 'components/bill/BillCreateSheet.tsx'), 'utf8');
+  // 表单通过共享 Hook 按分类缓存；收支上下文不直接发送给当前 API。
+  const queryHook = readFileSync(join(srcRoot, 'lib/bill/use-note-suggestions.ts'), 'utf8');
   assert.ok(
-    /getNoteSuggestions\(ledgerId, 10\)/.test(sheet),
-    '记账抽屉必须按 10 条请求候选',
+    /getNoteSuggestions/.test(queryHook) && queryHook.includes('ledgerId, query'),
+    '备注候选请求应按分类上下文调用 API',
+  );
+  assert.ok(queryHook.includes('queryKeys.transactions.noteSuggestions(ledgerId, query)'));
+
+  let remoteCalled = false;
+  const cachedSuggestions = { items: [{ text: '午餐', lastUsedAt: '2026-11-08T12:30:00.000Z' }] };
+  const offline = await loadNoteSuggestions({
+    userId: 'user-1',
+    ledgerId: 'ledger-1',
+    query: { limit: 10, type: 'EXPENSE', categoryId: 'category-food' },
+    isOnline: false,
+    dependencies: {
+      fetchRemote: async () => {
+        remoteCalled = true;
+        throw new Error('离线时不应请求服务端');
+      },
+      readCache: async () => cachedSuggestions,
+    },
+  });
+  assert.equal(offline.source, 'cache', '给定离线且存在同上下文快照，则使用缓存候选');
+  assert.equal(remoteCalled, false, '离线时不请求服务端');
+
+  const fallback = await loadNoteSuggestions({
+    userId: 'user-1',
+    ledgerId: 'ledger-1',
+    query: { limit: 10, type: 'EXPENSE', categoryId: 'category-food' },
+    isOnline: true,
+    dependencies: {
+      fetchRemote: async () => { throw new Error('网络失败'); },
+      readCache: async () => cachedSuggestions,
+    },
+  });
+  assert.equal(fallback.source, 'cache', '给定在线请求失败且存在同上下文快照，则回退到缓存');
+
+  userClient.defaults.adapter = async () => { throw new Error('network unavailable'); };
+  await assert.rejects(
+    getNoteSuggestions('ledger-1', { categoryId: 'category-food' }),
+    /network unavailable/,
   );
 
   console.log('note suggestions contract passed');

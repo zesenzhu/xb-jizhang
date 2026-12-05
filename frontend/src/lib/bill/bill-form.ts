@@ -106,6 +106,20 @@ export function billFormFromTransaction(bill: {
   };
 }
 
+/** 从已有账单生成全新的记账草稿；仅复用业务字段，身份与发生时间重新生成。 */
+export function billFormFromTransactionForCopy(
+  bill: Parameters<typeof billFormFromTransaction>[0],
+  options: { now?: Date; currentUserId?: string | null } = {},
+): BillFormState {
+  const form = billFormFromTransaction(bill);
+  return {
+    ...form,
+    occurredAt: (options.now ?? new Date()).toISOString(),
+    payerId: bill.type === 'EXPENSE' ? options.currentUserId ?? null : null,
+    clientRequestId: generateRequestId(),
+  };
+}
+
 function generateRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();

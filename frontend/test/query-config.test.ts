@@ -21,6 +21,18 @@ assert.equal(queryStaleTime.members, 5 * 60 * 1000);
 assert.equal(queryStaleTime.transactions, 30 * 1000);
 assert.equal(queryStaleTime.invitations, 30 * 1000);
 assert.deepEqual(queryKeys.members('ledger-1'), ['ledger', 'ledger-1', 'members']);
+assert.deepEqual(
+  queryKeys.transactions.noteSuggestions('ledger-1', {
+    type: 'EXPENSE',
+    categoryId: 'category-food',
+    limit: 10,
+  }),
+  ['ledger', 'ledger-1', 'notes', 'suggestions', {
+    categoryId: 'category-food',
+    limit: 10,
+    type: 'EXPENSE',
+  }],
+);
 
 // 偏好与邀请列表的首段决定退出登录时能否被前缀清理。
 assert.deepEqual(queryKeys.ledgerPreferences, ['ledgers', 'preferences']);

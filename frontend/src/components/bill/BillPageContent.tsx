@@ -4,8 +4,9 @@ import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Loader2, RefreshCw, ReceiptText, X } from 'lucide-react';
-import { getTransactions } from '@/lib/api/transaction-api';
+import { getTransaction, getTransactions } from '@/lib/api/transaction-api';
 import { getStatisticsOverview } from '@/lib/api/statistics-api';
+import type { TransactionSummary } from '@/lib/api/transaction-types';
 import { getAccounts } from '@/lib/api/account-api';
 import { getCategories } from '@/lib/api/category-api';
 import type { CategorySummary } from '@/lib/api/category-types';
@@ -53,6 +54,8 @@ import {
   usePersistLedgerSnapshot,
 } from '@/lib/offline/query-snapshot';
 import { useOfflineTransactions } from '@/lib/offline/use-offline-transactions';
+import { billFormFromTransactionForCopy, type BillFormState } from '@/lib/bill/bill-form';
+import type { SwipeDirection } from '@/lib/bill/swipe-gesture';
 import {
   isTransactionListSnapshot,
   saveRecentTransactionSnapshot,
@@ -109,6 +112,15 @@ function BillPageLedger({ currentLedgerId, searchParams }: BillPageLedgerProps):
   const [createOpen, setCreateOpen] = React.useState(false);
   const [filterOpen, setFilterOpen] = React.useState(false);
   const [detailBillId, setDetailBillId] = React.useState<string | null>(null);
+  const [detailAction, setDetailAction] = React.useState<'view' | 'edit' | 'delete'>('view');
+  const [copyInitialValues, setCopyInitialValues] = React.useState<BillFormState | null>(null);
+  const [copyingBillId, setCopyingBillId] = React.useState<string | null>(null);
+  const [copyFailure, setCopyFailure] = React.useState<{
+    bill: TransactionSummary;
+    message: string;
+  } | null>(null);
+  const [expandedBillId, setExpandedBillId] = React.useState<string | null>(null);
+  const [expandedDirection, setExpandedDirection] = React.useState<SwipeDirection>(null);
   const isOnline = useOfflineStore((store) => store.isOnline);
   const pendingCount = useOfflineStore((store) => store.pendingCount);
   const syncStatus = useOfflineStore((store) => store.syncStatus);
@@ -350,9 +362,70 @@ function BillPageLedger({ currentLedgerId, searchParams }: BillPageLedgerProps):
     if (searchParams.toString()) router.replace('/user');
   };
 
+  const openBill = (billId: string, action: 'view' | 'edit' | 'delete' = 'view'): void => {
+    setExpandedBillId(null);
+    setExpandedDirection(null);
+    setDetailAction(action);
+    setDetailBillId(billId);
+  };
+
+  const handleExpandBill = (billId: string, direction: SwipeDirection): void => {
+    if (!direction) {
+      setExpandedBillId(null);
+      setExpandedDirection(null);
+      return;
+    }
+    setExpandedBillId(billId);
+    setExpandedDirection(direction);
+  };
+
+  const handleCopyBill = (form: BillFormState): void => {
+    setDetailBillId(null);
+    setDetailAction('view');
+    setCopyInitialValues(form);
+    setCreateOpen(true);
+  };
+
+  const handleCopyFromList = async (bill: TransactionSummary): Promise<void> => {
+    if (!currentLedgerId || copyingBillId) return;
+    // 时间取用户点击“复制”的时刻，避免详情请求耗时导致预填时间漂移。
+    const copiedAt = new Date();
+    setCopyFailure(null);
+    if (!isOnline) {
+      setCopyFailure({ bill, message: '复制账单需要联网，请连接网络后重试。' });
+      return;
+    }
+    setCopyingBillId(bill.id);
+    try {
+      const detail = await getTransaction(currentLedgerId, bill.id);
+      setCopyInitialValues(
+        billFormFromTransactionForCopy(detail, {
+          now: copiedAt,
+          currentUserId: currentUser?.id ?? null,
+        }),
+      );
+      setCreateOpen(true);
+    } catch (error) {
+      setCopyFailure({
+        bill,
+        message: error instanceof ApiRequestError ? error.message : '读取账单失败，请检查网络后重试。',
+      });
+    } finally {
+      setCopyingBillId(null);
+    }
+  };
+
   return (
     <div className="select-none">
-      <main className="mx-auto max-w-md space-y-4 px-4 py-4">
+      <main
+        className="mx-auto max-w-md space-y-4 px-4 py-4"
+        onClickCapture={(event) => {
+          if (expandedBillId && !(event.target instanceof Element && event.target.closest('[data-bill-swipe-row]'))) {
+            setExpandedBillId(null);
+            setExpandedDirection(null);
+          }
+        }}
+      >
         <LedgerTopBar
           ledgerName={currentLedgerId ? (ledgerQuery.data?.name ?? null) : null}
           year={selected.year}
@@ -375,6 +448,25 @@ function BillPageLedger({ currentLedgerId, searchParams }: BillPageLedgerProps):
         {!isOnline && cachedTransactions.updatedAt && (
           <p className="px-1 text-[11px] text-text-tertiary">
             当前显示最近缓存的账单：{new Date(cachedTransactions.updatedAt).toLocaleString('zh-CN')}
+          </p>
+        )}
+
+        {copyFailure && (
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <span>{copyFailure.message}</span>
+            <div className="flex shrink-0 items-center gap-2">
+              <button type="button" className="font-semibold underline" onClick={() => void handleCopyFromList(copyFailure.bill)}>
+                重试
+              </button>
+              <button type="button" aria-label="关闭提示" onClick={() => setCopyFailure(null)}>
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+        {copyingBillId && (
+          <p role="status" className="rounded-xl bg-app-card-subtle px-3 py-2 text-xs text-text-muted">
+            正在读取账单…
           </p>
         )}
 
@@ -469,7 +561,23 @@ function BillPageLedger({ currentLedgerId, searchParams }: BillPageLedgerProps):
               <BillDayCard
                 key={group.billDate}
                 group={group}
-                onSelectBill={(bill) => setDetailBillId(bill.id)}
+                memberRole={ledgerQuery.data?.memberRole}
+                currentUserId={currentUser?.id ?? null}
+                expandedBillId={expandedBillId}
+                expandedDirection={expandedDirection}
+                copyingBillId={copyingBillId}
+                onExpandedChange={handleExpandBill}
+                onSelectBill={(bill) => {
+                  if (expandedBillId) {
+                    setExpandedBillId(null);
+                    setExpandedDirection(null);
+                    return;
+                  }
+                  openBill(bill.id);
+                }}
+                onCopyBill={(bill) => void handleCopyFromList(bill)}
+                onEditBill={(bill) => openBill(bill.id, 'edit')}
+                onDeleteBill={(bill) => openBill(bill.id, 'delete')}
               />
             ))}
 
@@ -506,11 +614,17 @@ function BillPageLedger({ currentLedgerId, searchParams }: BillPageLedgerProps):
         <BillDetailContainer
           open={detailBillId !== null}
           onOpenChange={(next) => {
-            if (!next) setDetailBillId(null);
+            if (!next) {
+              setDetailBillId(null);
+              setDetailAction('view');
+            }
           }}
           ledgerId={currentLedgerId}
           billId={detailBillId}
           memberRole={ledgerQuery.data?.memberRole}
+          startEditing={detailAction === 'edit'}
+          startDeleting={detailAction === 'delete'}
+          onCopy={handleCopyBill}
           onDeleted={() => setDetailBillId(null)}
         />
       )}
@@ -518,10 +632,15 @@ function BillPageLedger({ currentLedgerId, searchParams }: BillPageLedgerProps):
       {currentLedgerId && (
         <BillCreateSheet
           open={createOpen}
-          onOpenChange={setCreateOpen}
+          onOpenChange={(next) => {
+            setCreateOpen(next);
+            if (!next) setCopyInitialValues(null);
+          }}
           ledgerId={currentLedgerId}
           ledgerName={ledgerQuery.data?.name ?? null}
           memberRole={ledgerQuery.data?.memberRole}
+          initialValues={copyInitialValues}
+          mode={copyInitialValues ? 'copy' : 'create'}
           onCreated={() => {
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}

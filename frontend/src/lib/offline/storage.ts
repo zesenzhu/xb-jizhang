@@ -1,5 +1,10 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { TransactionListResponse, TransactionSummary } from '@/lib/api/transaction-types';
+import type {
+  NoteSuggestionQuery,
+  NoteSuggestionsResponse,
+  TransactionListResponse,
+  TransactionSummary,
+} from '@/lib/api/transaction-types';
 import type {
   AttachmentBlobCacheRecord,
   CacheMetadataRecord,
@@ -136,6 +141,14 @@ function snapshotKey(userId: string, ledgerId: string, kind: QuerySnapshotKind):
   return `${userId}:ledger:${ledgerId}:${kind}`;
 }
 
+function noteSuggestionSnapshotKey(
+  userId: string,
+  ledgerId: string,
+  query: Pick<NoteSuggestionQuery, 'type' | 'categoryId' | 'limit'>,
+): string {
+  return `${userId}:ledger:${ledgerId}:note-suggestions:${query.type ?? 'ALL'}:${query.categoryId ?? 'NONE'}:${query.limit ?? 10}`;
+}
+
 function userCacheKey(userId: string, namespace: string): string {
   return `${userId}:${namespace}`;
 }
@@ -240,6 +253,38 @@ export async function saveQuerySnapshot<T>(options: {
     updatedAt: new Date().toISOString(),
   };
   await database.put('query-snapshots', record);
+}
+
+/** 按收支类型和分类隔离最近成功的备注候选，避免离线时串用其他上下文。 */
+export async function saveNoteSuggestionsSnapshot(options: {
+  userId: string;
+  ledgerId: string;
+  query: Pick<NoteSuggestionQuery, 'type' | 'categoryId' | 'limit'>;
+  value: NoteSuggestionsResponse;
+}): Promise<void> {
+  const database = await getDatabase();
+  const record: QuerySnapshotRecord = {
+    cacheKey: noteSuggestionSnapshotKey(options.userId, options.ledgerId, options.query),
+    userId: options.userId,
+    ledgerId: options.ledgerId,
+    kind: 'note-suggestions',
+    value: options.value,
+    recordCount: options.value.items.length,
+    updatedAt: new Date().toISOString(),
+  };
+  await database.put('query-snapshots', record);
+}
+
+export async function readNoteSuggestionsSnapshot(
+  userId: string,
+  ledgerId: string,
+  query: Pick<NoteSuggestionQuery, 'type' | 'categoryId' | 'limit'>,
+): Promise<QuerySnapshotRecord | undefined> {
+  const database = await getDatabase();
+  return database.get(
+    'query-snapshots',
+    noteSuggestionSnapshotKey(userId, ledgerId, query),
+  );
 }
 
 export async function saveRecentTransactionSnapshot(
@@ -426,7 +471,7 @@ export async function clearSyncedSnapshots(userId: string): Promise<void> {
     'readwrite',
   );
   for (const snapshot of snapshots) {
-    if (snapshot.kind === 'transactions') {
+    if (snapshot.kind === 'transactions' || snapshot.kind === 'note-suggestions') {
       transaction.objectStore('query-snapshots').delete(snapshot.cacheKey);
     }
   }

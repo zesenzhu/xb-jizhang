@@ -9,9 +9,11 @@ import { CategoryIcon } from './CategoryIcon';
 export interface BillRowProps {
   bill: TransactionSummary;
   onClick?: (bill: TransactionSummary) => void;
+  className?: string;
+  style?: React.CSSProperties;
 }
 
-export function BillRow({ bill, onClick }: BillRowProps): React.JSX.Element {
+export function BillRow({ bill, onClick, className, style }: BillRowProps): React.JSX.Element {
   const categoryName = bill.category?.name ?? '未分类';
   const secondary = billSecondaryText(bill);
   const time = formatBillTime(bill.occurredAt);
@@ -23,7 +25,11 @@ export function BillRow({ bill, onClick }: BillRowProps): React.JSX.Element {
     <button
       type="button"
       onClick={() => onClick?.(bill)}
-      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-app-card-subtle/60"
+      className={cn(
+        'flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-app-card-subtle/60',
+        className,
+      )}
+      style={style}
     >
       <CategoryIcon
         name={categoryName}

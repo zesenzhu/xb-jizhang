@@ -1,5 +1,5 @@
 import type { LedgerListQuery } from '@/lib/api/ledger-types';
-import type { TransactionListQuery } from '@/lib/api/transaction-types';
+import type { NoteSuggestionQuery, TransactionListQuery } from '@/lib/api/transaction-types';
 import type {
   CategoryQuery,
   FilteredStatisticsQuery,
@@ -60,7 +60,12 @@ export const queryKeys = {
     all: (ledgerId: string) => ['ledger', ledgerId, 'transactions'] as const,
     detail: (ledgerId: string, transactionId: string) =>
       ['ledger', ledgerId, 'transactions', 'detail', transactionId] as const,
-    noteSuggestions: (ledgerId: string) => ['ledger', ledgerId, 'notes', 'suggestions'] as const,
+    noteSuggestions: (ledgerId: string, query?: NoteSuggestionQuery) => {
+      const base = ['ledger', ledgerId, 'notes', 'suggestions'] as const;
+      return query === undefined
+        ? base
+        : [...base, normalizeFilter(query)] as const;
+    },
     list: (ledgerId: string, filter: TransactionListQuery = {}) =>
       ['ledger', ledgerId, 'transactions', 'list', normalizeFilter(filter)] as const,
   },

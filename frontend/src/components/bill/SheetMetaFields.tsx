@@ -20,6 +20,7 @@ export interface SheetMetaFieldsProps {
   onNoteChange: (note: string) => void;
   timeError: string | null;
   suggestions?: readonly NoteSuggestion[];
+  suggestionsCached?: boolean;
   onSelectSuggestion?: (text: string) => void;
   /** 文本编辑态：交由面板决定是否把底部区抬到键盘上缘 */
   onEditingChange?: (editing: boolean) => void;
@@ -43,6 +44,7 @@ export function SheetMetaFields({
   onNoteChange,
   timeError,
   suggestions = [],
+  suggestionsCached = false,
   onSelectSuggestion,
   onEditingChange,
 }: SheetMetaFieldsProps): React.JSX.Element {
@@ -140,6 +142,7 @@ export function SheetMetaFields({
         <div onMouseDown={keepFocus} onTouchStart={keepFocus} className="pt-0.5">
           <NoteSuggestionBar
             suggestions={suggestions}
+            isCached={suggestionsCached}
             onSelect={(text) => {
               onNoteChange(text);
               onSelectSuggestion?.(text);

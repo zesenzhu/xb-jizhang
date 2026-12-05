@@ -9,7 +9,6 @@ import type { QuerySnapshotKind } from './storage-types';
 export function isCategoryListResponse(value: unknown): value is CategoryListResponse {
   return isPagedList(value);
 }
-
 export function isAccountListResponse(value: unknown): value is AccountListResponse {
   return isPagedList(value);
 }

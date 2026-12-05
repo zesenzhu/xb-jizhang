@@ -107,13 +107,13 @@ const unknown = toBillDetailView(bill({ createdById: 'ghost' }), directory, form
 assert.equal(unknown.audit[0].value, '未知成员');
 
 // 权限矩阵
-assert.deepEqual(resolveDetailPermissions('VIEWER', bill(), 'u1'), { canEdit: false, canDelete: false });
-assert.deepEqual(resolveDetailPermissions(undefined, bill(), 'u1'), { canEdit: false, canDelete: false });
-assert.deepEqual(resolveDetailPermissions('OWNER', bill(), 'u1'), { canEdit: true, canDelete: true });
+assert.deepEqual(resolveDetailPermissions('VIEWER', bill(), 'u1'), { canCopy: false, canEdit: false, canDelete: false });
+assert.deepEqual(resolveDetailPermissions(undefined, bill(), 'u1'), { canCopy: false, canEdit: false, canDelete: false });
+assert.deepEqual(resolveDetailPermissions('OWNER', bill(), 'u1'), { canCopy: true, canEdit: true, canDelete: true });
 // EDITOR 只能删自己创建的
-assert.deepEqual(resolveDetailPermissions('EDITOR', bill(), 'u1'), { canEdit: true, canDelete: true });
-assert.deepEqual(resolveDetailPermissions('EDITOR', bill(), 'u2'), { canEdit: true, canDelete: false });
+assert.deepEqual(resolveDetailPermissions('EDITOR', bill(), 'u1'), { canCopy: true, canEdit: true, canDelete: true });
+assert.deepEqual(resolveDetailPermissions('EDITOR', bill(), 'u2'), { canCopy: true, canEdit: true, canDelete: false });
 // 未登录时不算自己的账单
-assert.deepEqual(resolveDetailPermissions('EDITOR', bill(), null), { canEdit: true, canDelete: false });
+assert.deepEqual(resolveDetailPermissions('EDITOR', bill(), null), { canCopy: true, canEdit: true, canDelete: false });
 
 console.log('bill detail contract passed');

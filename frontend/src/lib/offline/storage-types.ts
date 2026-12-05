@@ -84,6 +84,7 @@ export interface AttachmentBlobCacheRecord {
 export type QuerySnapshotKind =
   | 'transactions'
   | 'transaction-details'
+  | 'note-suggestions'
   | 'categories'
   | 'accounts'
   | 'members'

@@ -12,7 +12,6 @@ import {
   validateAttachmentFiles,
 } from '@/lib/bill/attachment-validation'
 import { createTransaction } from '@/lib/api/transaction-api'
-import { getNoteSuggestions } from '@/lib/api/note-api'
 import { cn } from '@/lib/utils'
 import { getCategories } from '@/lib/api/category-api'
 import { getAccounts } from '@/lib/api/account-api'
@@ -33,10 +32,12 @@ import type { OfflineAttachmentRecord } from '@/lib/offline/storage-types'
 import {
   buildCategoryTree,
   resolveInitialCategoryId,
+  type CategoryNode,
 } from '@/lib/bill/category-tree'
 import {
   NOTE_MAX_LENGTH,
   billFormReducer,
+  type BillFormState,
   createInitialBillForm,
 } from '@/lib/bill/bill-form'
 import { BottomSheet } from '@/components/ui/bottom-sheet'
@@ -46,6 +47,13 @@ import { AccountPickerSheet } from './AccountPickerSheet'
 import { PayerPickerSheet } from './PayerPickerSheet'
 import { BillFormBody } from './BillFormBody'
 import { SheetTypeSegment } from './SheetTypeSegment'
+import { useNoteSuggestions } from '@/lib/bill/use-note-suggestions'
+
+function containsCategory(nodes: readonly CategoryNode[], categoryId: string): boolean {
+  return nodes.some(
+    (node) => node.id === categoryId || containsCategory(node.children, categoryId),
+  )
+}
 
 export interface BillCreateSheetProps {
   open: boolean
@@ -56,6 +64,9 @@ export interface BillCreateSheetProps {
   memberRole?: 'OWNER' | 'EDITOR' | 'VIEWER'
   /** 创建成功后回调，用于滚动到列表顶部 */
   onCreated?: () => void
+  /** 复制账单时注入的预填状态；附件和源账单身份不在状态中。 */
+  initialValues?: BillFormState | null
+  mode?: 'create' | 'copy'
 }
 
 export function BillCreateSheet({
@@ -65,10 +76,14 @@ export function BillCreateSheet({
   ledgerName,
   memberRole,
   onCreated,
+  initialValues = null,
+  mode = 'create',
 }: BillCreateSheetProps): React.JSX.Element {
   const queryClient = useQueryClient()
   const [state, dispatch] = React.useReducer(billFormReducer, undefined, () =>
-    createInitialBillForm(),
+    initialValues
+      ? { ...initialValues, isDirty: false, submitting: false, error: null, timeError: null }
+      : createInitialBillForm(),
   )
   const [accountPickerOpen, setAccountPickerOpen] = React.useState(false)
   const [payerPickerOpen, setPayerPickerOpen] = React.useState(false)
@@ -110,13 +125,17 @@ export function BillCreateSheet({
   if (wasOpen !== open) {
     setWasOpen(open)
     if (open) {
-      dispatch({
-        kind: 'reset',
-        now: new Date(),
-        categoryId: null,
-        accountId: remembered?.accountId ?? null,
-        payerId: remembered?.payerId ?? null,
-      })
+      dispatch(
+        initialValues
+          ? { kind: 'hydrate', state: { ...initialValues, isDirty: false, submitting: false, error: null, timeError: null } }
+          : {
+              kind: 'reset',
+              now: new Date(),
+              categoryId: null,
+              accountId: remembered?.accountId ?? null,
+              payerId: remembered?.payerId ?? null,
+            },
+      )
       setCategoryError(false)
       setConfirmDiscard(false)
       setAttachmentError(null)
@@ -142,13 +161,6 @@ export function BillCreateSheet({
       getCategories(ledgerId, { pageSize: 100, includeInactive: true }),
     staleTime: queryStaleTime.categories,
     enabled: open && canManageCategories && showInactive,
-  })
-
-  const noteSuggestionsQuery = useQuery({
-    queryKey: queryKeys.transactions.noteSuggestions(ledgerId),
-    queryFn: () => getNoteSuggestions(ledgerId, 10),
-    staleTime: queryStaleTime.noteSuggestions,
-    enabled: open && Boolean(ledgerId),
   })
 
   const accountsQuery = useQuery({
@@ -204,21 +216,48 @@ export function BillCreateSheet({
    * 直接在渲染期派生：`state.categoryId` 一旦被用户设定就不再回退，
    * 因此这里不存在「覆盖用户选择」的问题。
    */
-  const effectiveCategoryId =
-    state.categoryId ??
-    resolveInitialCategoryId(
-      categoryNodes,
-      remembered?.categoryByType?.[state.type] ?? null,
-    )
+  const categoryCatalogLoaded = Boolean(categoriesQuery.data || cachedCategories.data)
+  const sourceCategoryUnavailable = Boolean(
+    mode === 'copy' &&
+      state.categoryId &&
+      categoryCatalogLoaded &&
+      !containsCategory(categoryNodes, state.categoryId),
+  )
+  const effectiveCategoryId = sourceCategoryUnavailable
+    ? null
+    : state.categoryId ??
+      (mode === 'copy'
+        ? null
+        : resolveInitialCategoryId(
+            categoryNodes,
+            remembered?.categoryByType?.[state.type] ?? null,
+          ))
+  const accountCatalogLoaded = Boolean(accountsQuery.data || cachedAccounts.data)
+  const sourceAccountUnavailable = Boolean(
+    mode === 'copy' &&
+      state.accountId &&
+      accountCatalogLoaded &&
+      !accounts.some((account) => account.id === state.accountId),
+  )
+  const effectiveAccountId = sourceAccountUnavailable ? null : state.accountId
 
   // 下游（分类选择、路径文案、提交）统一消费这份带预选的状态。
   const formState = React.useMemo(
     () =>
-      effectiveCategoryId === state.categoryId
+      effectiveCategoryId === state.categoryId && effectiveAccountId === state.accountId
         ? state
-        : { ...state, categoryId: effectiveCategoryId },
-    [state, effectiveCategoryId],
+        : { ...state, categoryId: effectiveCategoryId, accountId: effectiveAccountId },
+    [state, effectiveAccountId, effectiveCategoryId],
   )
+
+  const noteSuggestionsQuery = useNoteSuggestions({
+    userId: currentUser?.id ?? null,
+    ledgerId,
+    type: state.type,
+    categoryId: effectiveCategoryId,
+    isOnline,
+    enabled: open,
+  })
 
   const amount = parseAmountText(state.amountText)
   // 未来时间由事件处理器判定后写入 state.timeError：渲染期不读取当前时钟。
@@ -242,7 +281,7 @@ export function BillCreateSheet({
         amountCents: amount.cents ?? 0,
         occurredAt: state.occurredAt,
         categoryId: effectiveCategoryId ?? '',
-        accountId: state.accountId,
+        accountId: effectiveAccountId,
         title: state.title.trim() || null,
         note: state.note.trim() || null,
         payerId: state.type === 'EXPENSE' ? state.payerId : null,
@@ -348,7 +387,7 @@ export function BillCreateSheet({
         amountCents: amount.cents,
         occurredAt: state.occurredAt,
         categoryId: effectiveCategoryId,
-        accountId: state.accountId,
+        accountId: effectiveAccountId,
         title: state.title.trim() || null,
         note: state.note.trim() || null,
         payerId: state.payerId,
@@ -378,7 +417,7 @@ export function BillCreateSheet({
           updatedAt: now,
         }))
         const category = categories?.find((item) => item.id === effectiveCategoryId) ?? null
-        const account = accounts.find((item) => item.id === state.accountId) ?? null
+        const account = accounts.find((item) => item.id === effectiveAccountId) ?? null
         const record = createOfflineTransactionRecord({
           localId,
           user: currentUser,
@@ -401,7 +440,7 @@ export function BillCreateSheet({
         })
         remember(ledgerId, state.type, {
           categoryId: effectiveCategoryId,
-          accountId: state.accountId,
+          accountId: effectiveAccountId,
           payerId: state.type === 'EXPENSE' ? state.payerId : null,
         })
         clearUploadedAttachments()
@@ -452,7 +491,7 @@ export function BillCreateSheet({
       // 记下本次选择，下次打开直接预选。
       remember(ledgerId, state.type, {
         categoryId: effectiveCategoryId,
-        accountId: state.accountId,
+        accountId: effectiveAccountId,
         payerId: state.payerId,
       })
 
@@ -536,6 +575,16 @@ export function BillCreateSheet({
               {attachmentError}
             </div>
           )}
+          {sourceCategoryUnavailable && (
+            <p role="status" className="mx-4 mb-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              原账单分类当前不可用，请重新选择分类。
+            </p>
+          )}
+          {sourceAccountUnavailable && (
+            <p role="status" className="mx-4 mb-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              原账单账户当前不可用，请重新选择账户。
+            </p>
+          )}
         </div>
 
         <BillFormBody
@@ -574,6 +623,7 @@ export function BillCreateSheet({
           onRetryAttachments={() => void retryAttachments()}
           attachmentsDisabled={state.submitting}
           noteSuggestions={noteSuggestionsQuery.data?.items ?? []}
+          noteSuggestionsCached={noteSuggestionsQuery.data?.source === 'cache'}
           categoryManage={
             canManageCategories
               ? {
@@ -611,7 +661,7 @@ export function BillCreateSheet({
         open={accountPickerOpen}
         onOpenChange={setAccountPickerOpen}
         accounts={accounts}
-        selectedId={state.accountId}
+        selectedId={formState.accountId}
         onSelect={(accountId) => dispatch({ kind: 'setAccount', accountId })}
       />
 
