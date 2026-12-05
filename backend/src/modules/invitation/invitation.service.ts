@@ -42,7 +42,6 @@ const inviterSelect = {
   id: true,
   username: true,
   nickname: true,
-  avatar: true,
 } as const;
 const invitationDetailSelect = {
   ...invitationSelect,
@@ -60,12 +59,7 @@ function hashToken(token: string): string {
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === 'P2002'
-  );
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
 }
 
 function maskEmail(email: string): string {
@@ -166,11 +160,15 @@ export class InvitationService {
       data: { status: 'EXPIRED' },
     });
 
-    return this.prisma.ledgerInvitation.findMany({
+    const invitations = await this.prisma.ledgerInvitation.findMany({
       where: { targetEmail, status: 'PENDING', expiresAt: { gt: now } },
       orderBy: { expiresAt: 'asc' },
       select: invitationDetailSelect,
     });
+    return invitations.map((invitation) => ({
+      ...invitation,
+      inviter: { ...invitation.inviter, avatar: null },
+    }));
   }
 
   /** 登录前预览：只返回邀请说明，不返回账本 ID、成员或账单内容。 */
@@ -306,10 +304,7 @@ export class InvitationService {
     });
   }
 
-  private async declineResolved(
-    userId: string,
-    invitation: InvitationDetailRecord,
-  ): Promise<null> {
+  private async declineResolved(userId: string, invitation: InvitationDetailRecord): Promise<null> {
     const targetEmail = await this.requireUserEmail(userId);
     this.requireEmailMatch(targetEmail, invitation.targetEmail);
 
@@ -337,9 +332,8 @@ export class InvitationService {
 
     let blockedReason: InvitationBlockedReason | null = null;
     if (status !== 'PENDING') {
-      blockedReason = status === 'ACCEPTED' && member?.status === 'ACTIVE'
-        ? 'ALREADY_MEMBER'
-        : status;
+      blockedReason =
+        status === 'ACCEPTED' && member?.status === 'ACTIVE' ? 'ALREADY_MEMBER' : status;
     } else if (!hasEmail) {
       blockedReason = 'EMAIL_REQUIRED';
     } else if (!emailMatched) {
@@ -350,6 +344,7 @@ export class InvitationService {
 
     return {
       ...invitation,
+      inviter: { ...invitation.inviter, avatar: null },
       targetEmailMasked: maskEmail(invitation.targetEmail),
       hasEmail,
       emailMatched,
@@ -360,14 +355,16 @@ export class InvitationService {
     };
   }
 
-  private async expireIfNeeded(
-    invitation: InvitationDetailRecord,
-  ): Promise<InvitationStatus> {
+  private async expireIfNeeded(invitation: InvitationDetailRecord): Promise<InvitationStatus> {
     if (invitation.status !== 'PENDING' || invitation.expiresAt > new Date()) {
       return invitation.status;
     }
     await this.prisma.ledgerInvitation.updateMany({
-      where: { id: invitation.id, status: 'PENDING', expiresAt: { lte: new Date() } },
+      where: {
+        id: invitation.id,
+        status: 'PENDING',
+        expiresAt: { lte: new Date() },
+      },
       data: { status: 'EXPIRED' },
     });
     return 'EXPIRED';
@@ -439,7 +436,10 @@ export class InvitationService {
       throw new ForbiddenException({
         code: 40331,
         message: '当前账号邮箱与邀请邮箱不一致',
-        data: { action: 'CHANGE_EMAIL', targetEmailMasked: maskEmail(targetEmail) },
+        data: {
+          action: 'CHANGE_EMAIL',
+          targetEmailMasked: maskEmail(targetEmail),
+        },
       });
     }
   }
@@ -477,11 +477,19 @@ export class InvitationService {
   }
 
   private notFoundInvitationException(): NotFoundException {
-    return new NotFoundException({ code: 40431, message: '邀请不存在或不可用', data: null });
+    return new NotFoundException({
+      code: 40431,
+      message: '邀请不存在或不可用',
+      data: null,
+    });
   }
 
   private forbiddenException(): ForbiddenException {
-    return new ForbiddenException({ code: 40301, message: '账本成员权限不足', data: null });
+    return new ForbiddenException({
+      code: 40301,
+      message: '账本成员权限不足',
+      data: null,
+    });
   }
 
   private badRequestException(message: string): BadRequestException {

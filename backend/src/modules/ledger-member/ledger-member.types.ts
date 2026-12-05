@@ -1,4 +1,5 @@
 import type { LedgerMemberRole, LedgerMemberStatus } from '@prisma/client';
+import type { UserAvatarDescriptor } from '../auth/auth.types';
 
 export interface LedgerMemberSummary {
   id: string;
@@ -11,7 +12,7 @@ export interface LedgerMemberSummary {
     id: string;
     username: string;
     nickname: string | null;
-    avatar: string | null;
+    avatar: UserAvatarDescriptor | null;
   };
 }
 

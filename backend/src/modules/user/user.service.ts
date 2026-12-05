@@ -9,7 +9,7 @@ const safeUserSelect = {
   username: true,
   nickname: true,
   email: true,
-  avatar: true,
+  currentAvatar: { select: { version: true, status: true } },
   isActive: true,
   createdAt: true,
   updatedAt: true,
@@ -39,7 +39,6 @@ export class UserService {
         data: {
           ...(input.nickname !== undefined ? { nickname: input.nickname?.trim() || null } : {}),
           ...(input.email !== undefined ? { email: normalizeEmail(input.email) } : {}),
-          ...(input.avatar !== undefined ? { avatar: input.avatar } : {}),
         },
         select: safeUserSelect,
       });

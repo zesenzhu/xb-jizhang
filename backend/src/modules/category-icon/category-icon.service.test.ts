@@ -67,6 +67,8 @@ describe('CategoryIconService', () => {
       createUploadUrl: jest.fn(),
       headObject: jest.fn(),
       readPrefix: jest.fn(),
+      readObject: jest.fn(),
+      putObject: jest.fn(),
       createDownloadUrl: jest.fn(),
       deleteObject: jest.fn(),
       ensureCors: jest.fn(),

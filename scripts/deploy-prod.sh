@@ -39,24 +39,41 @@ validate_production_env() {
   done
 
   attachment_enabled=$(awk -F= '$1 == "ATTACHMENT_ENABLED" { sub(/^[^=]*=/, ""); print; exit }' "$env_file")
+  attachment_enabled=${attachment_enabled:-false}
+  provider=$(awk -F= '$1 == "OBJECT_STORAGE_PROVIDER" { sub(/^[^=]*=/, ""); print; exit }' "$env_file")
+  provider=${provider:-aliyun-oss}
   case "$attachment_enabled" in
-    ''|false) ;;
+    false) ;;
     true)
-      provider=$(awk -F= '$1 == "OBJECT_STORAGE_PROVIDER" { sub(/^[^=]*=/, ""); print; exit }' "$env_file")
       [ "$provider" = "aliyun-oss" ] || {
         echo "附件已开启时 OBJECT_STORAGE_PROVIDER 必须为 aliyun-oss" >&2
         exit 1
       }
-      for key in OSS_REGION OSS_ENDPOINT OSS_INTERNAL_ENDPOINT OSS_BUCKET OSS_ACCESS_KEY_ID OSS_ACCESS_KEY_SECRET; do
+      ;;
+    *)
+      echo "ATTACHMENT_ENABLED 必须是 true 或 false" >&2
+      exit 1
+      ;;
+  esac
+
+  case "$provider" in
+    aliyun-oss)
+      for key in OSS_REGION OSS_ENDPOINT OSS_BUCKET OSS_ACCESS_KEY_ID OSS_ACCESS_KEY_SECRET; do
         value=$(awk -F= -v key="$key" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' "$env_file")
         [ -n "$value" ] || {
-          echo "附件已开启时生产环境变量缺少必填项：$key" >&2
+          echo "对象存储 Provider 为 aliyun-oss 时生产环境变量缺少必填项：$key" >&2
           exit 1
         }
       done
       ;;
+    disabled)
+      [ "$attachment_enabled" = "false" ] || {
+        echo "对象存储 Provider 为 disabled 时 ATTACHMENT_ENABLED 必须为 false" >&2
+        exit 1
+      }
+      ;;
     *)
-      echo "ATTACHMENT_ENABLED 必须是 true 或 false" >&2
+      echo "生产部署仅支持 OBJECT_STORAGE_PROVIDER=aliyun-oss 或 disabled" >&2
       exit 1
       ;;
   esac

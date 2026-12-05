@@ -1,4 +1,5 @@
 import type { InvitationStatus, LedgerMemberRole } from '@prisma/client';
+import type { UserAvatarDescriptor } from '../auth/auth.types';
 
 export interface CreateInvitationInput {
   targetEmail: string;
@@ -19,7 +20,7 @@ export interface InvitationInviterSummary {
   id: string;
   username: string;
   nickname: string | null;
-  avatar: string | null;
+  avatar: UserAvatarDescriptor | null;
 }
 
 export interface InvitationSummary {

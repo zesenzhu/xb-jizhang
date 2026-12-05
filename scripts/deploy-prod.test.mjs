@@ -47,6 +47,7 @@ async function createFakeDeployment({
       'JWT_ACCESS_SECRET=access',
       'JWT_ADMIN_ACCESS_SECRET=admin-access',
       'CORS_ORIGINS=https://example.com',
+      'OBJECT_STORAGE_PROVIDER=disabled',
       '',
     ].join('\n'),
   );
@@ -146,6 +147,7 @@ test('给定新的生产配置，当部署配置时，则校验后自动替换�
       'JWT_ACCESS_SECRET=new-access',
       'JWT_ADMIN_ACCESS_SECRET=new-admin-access',
       'CORS_ORIGINS=https://new.example.com',
+      'OBJECT_STORAGE_PROVIDER=disabled',
       '',
     ].join('\n'),
     releaseEnv: [
@@ -213,7 +215,59 @@ test('给定附件功能已开启但缺少 OSS 配置，当部署时，则在启
   });
 
   assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /附件已开启时生产环境变量缺少必填项：OSS_ACCESS_KEY_ID/);
+  assert.match(result.stderr, /对象存储 Provider 为 aliyun-oss 时生产环境变量缺少必填项：OSS_ACCESS_KEY_ID/);
+  assert.equal(result.dockerLog, '');
+});
+
+test('给定附件关闭但 OSS Provider 缺少连接配置，当部署时，则仍在启动容器前失败', async () => {
+  const result = await createFakeDeployment({
+    productionEnv: [
+      'DB_USER=test',
+      'DB_PASSWORD=password',
+      'DB_NAME=jizhang',
+      'JWT_ACCESS_SECRET=access',
+      'JWT_ADMIN_ACCESS_SECRET=admin-access',
+      'CORS_ORIGINS=https://example.com',
+      'ATTACHMENT_ENABLED=false',
+      'OBJECT_STORAGE_PROVIDER=aliyun-oss',
+      '',
+    ].join('\n'),
+    releaseEnv: [
+      'BACKEND_IMAGE=xiaobao-jizhang-backend:old-backend',
+      'FRONTEND_IMAGE=xiaobao-jizhang-frontend:old-frontend',
+      '',
+    ].join('\n'),
+    changed: { backend: false, frontend: false },
+  });
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /对象存储 Provider 为 aliyun-oss 时生产环境变量缺少必填项：OSS_REGION/);
+  assert.equal(result.dockerLog, '');
+});
+
+test('给定附件开启且对象存储 Provider 显式禁用，当部署时，则拒绝运行', async () => {
+  const result = await createFakeDeployment({
+    productionEnv: [
+      'DB_USER=test',
+      'DB_PASSWORD=password',
+      'DB_NAME=jizhang',
+      'JWT_ACCESS_SECRET=access',
+      'JWT_ADMIN_ACCESS_SECRET=admin-access',
+      'CORS_ORIGINS=https://example.com',
+      'ATTACHMENT_ENABLED=true',
+      'OBJECT_STORAGE_PROVIDER=disabled',
+      '',
+    ].join('\n'),
+    releaseEnv: [
+      'BACKEND_IMAGE=xiaobao-jizhang-backend:old-backend',
+      'FRONTEND_IMAGE=xiaobao-jizhang-frontend:old-frontend',
+      '',
+    ].join('\n'),
+    changed: { backend: false, frontend: false },
+  });
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /附件已开启时 OBJECT_STORAGE_PROVIDER 必须为 aliyun-oss/);
   assert.equal(result.dockerLog, '');
 });
 

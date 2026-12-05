@@ -38,8 +38,20 @@ describe('LedgerMemberService', () => {
     };
   };
 
-  const activeOwner = { id: ownerMemberId, ledgerId, userId: ownerUserId, role: 'OWNER', status: 'ACTIVE' };
-  const activeEditor = { id: editorMemberId, ledgerId, userId: editorUserId, role: 'EDITOR', status: 'ACTIVE' };
+  const activeOwner = {
+    id: ownerMemberId,
+    ledgerId,
+    userId: ownerUserId,
+    role: 'OWNER',
+    status: 'ACTIVE',
+  };
+  const activeEditor = {
+    id: editorMemberId,
+    ledgerId,
+    userId: editorUserId,
+    role: 'EDITOR',
+    status: 'ACTIVE',
+  };
 
   describe('与空账本删除协调', () => {
     it.each([
@@ -47,45 +59,88 @@ describe('LedgerMemberService', () => {
       ['leave', 'VIEWER', 'LEFT'],
       ['remove', 'EDITOR', 'REMOVED'],
       ['remove', 'VIEWER', 'REMOVED'],
-    ] as const)('给定 %s 的 %s 仅剩一本账本，当变更，则先锁受影响用户并允许状态变为 %s', async (action, role, status) => {
-      const d = createService();
-      const target = { ...activeEditor, role };
-      d.transactionClient.ledgerMember.findUnique.mockImplementation(async ({ where }) =>
-        where.id === editorMemberId || where.ledgerId_userId?.userId === editorUserId ? target : activeOwner);
-      d.transactionClient.ledgerMember.count.mockResolvedValue(0);
-      d.transactionClient.ledgerMember.updateMany.mockResolvedValue({ count: 1 });
-      const result = action === 'leave'
-        ? d.service.leave(editorUserId, ledgerId)
-        : d.service.remove(ownerUserId, ledgerId, editorMemberId);
-      await expect(result).resolves.toBeNull();
-      const tx = d.transactionClient;
-      expect(tx.$queryRaw).toHaveBeenCalledWith(expect.objectContaining({
-        text: 'SELECT id FROM "user" WHERE id = $1 FOR UPDATE', values: [editorUserId],
-      }));
-      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.ledgerMember.updateMany.mock.invocationCallOrder[0]);
-      expect(tx.ledgerMember.updateMany).toHaveBeenCalledWith({
-        where: { id: editorMemberId, ledgerId, status: 'ACTIVE', ...(action === 'leave' ? { userId: editorUserId } : {}) },
-        data: { status },
-      });
-      expect(tx.ledgerMember.count).not.toHaveBeenCalled();
-    });
+    ] as const)(
+      '给定 %s 的 %s 仅剩一本账本，当变更，则先锁受影响用户并允许状态变为 %s',
+      async (action, role, status) => {
+        const d = createService();
+        const target = { ...activeEditor, role };
+        d.transactionClient.ledgerMember.findUnique.mockImplementation(async ({ where }) =>
+          where.id === editorMemberId || where.ledgerId_userId?.userId === editorUserId
+            ? target
+            : activeOwner,
+        );
+        d.transactionClient.ledgerMember.count.mockResolvedValue(0);
+        d.transactionClient.ledgerMember.updateMany.mockResolvedValue({
+          count: 1,
+        });
+        const result =
+          action === 'leave'
+            ? d.service.leave(editorUserId, ledgerId)
+            : d.service.remove(ownerUserId, ledgerId, editorMemberId);
+        await expect(result).resolves.toBeNull();
+        const tx = d.transactionClient;
+        expect(tx.$queryRaw).toHaveBeenCalledWith(
+          expect.objectContaining({
+            text: 'SELECT id FROM "user" WHERE id = $1 FOR UPDATE',
+            values: [editorUserId],
+          }),
+        );
+        expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+          tx.ledgerMember.updateMany.mock.invocationCallOrder[0],
+        );
+        expect(tx.ledgerMember.updateMany).toHaveBeenCalledWith({
+          where: {
+            id: editorMemberId,
+            ledgerId,
+            status: 'ACTIVE',
+            ...(action === 'leave' ? { userId: editorUserId } : {}),
+          },
+          data: { status },
+        });
+        expect(tx.ledgerMember.count).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it('给定 Viewer 是活跃成员，当查询成员列表，则只返回同一账本的活跃成员', async () => {
     const dependencies = createService();
     dependencies.prisma.ledgerMember.findUnique.mockResolvedValue(activeEditor);
     dependencies.prisma.ledgerMember.findMany.mockResolvedValue([
-      { ...activeOwner, joinedAt: new Date(), user: { id: ownerUserId, username: 'owner', nickname: '负责人', avatar: null } },
-      { ...activeEditor, joinedAt: new Date(), user: { id: editorUserId, username: 'editor', nickname: null, avatar: null } },
+      {
+        ...activeOwner,
+        joinedAt: new Date(),
+        user: {
+          id: ownerUserId,
+          username: 'owner',
+          nickname: '负责人',
+          currentAvatar: { version: 'avatar-version', status: 'READY' },
+        },
+      },
+      {
+        ...activeEditor,
+        joinedAt: new Date(),
+        user: {
+          id: editorUserId,
+          username: 'editor',
+          nickname: null,
+          currentAvatar: null,
+        },
+      },
     ]);
     dependencies.prisma.ledgerMember.count.mockResolvedValue(2);
 
     const result = await dependencies.service.list(editorUserId, ledgerId);
 
     expect(result.items).toHaveLength(2);
+    expect(result.items[0].user.avatar).toEqual({ version: 'avatar-version' });
+    expect(result.items[1].user.avatar).toBeNull();
     expect(result.total).toBe(2);
     expect(dependencies.prisma.ledgerMember.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { ledgerId, status: 'ACTIVE' }, skip: 0, take: 20 }),
+      expect.objectContaining({
+        where: { ledgerId, status: 'ACTIVE' },
+        skip: 0,
+        take: 20,
+      }),
     );
   });
 
@@ -104,17 +159,34 @@ describe('LedgerMemberService', () => {
       .mockResolvedValueOnce(activeOwner)
       .mockResolvedValueOnce({
         ...activeEditor,
-        user: { id: editorUserId, username: 'editor', nickname: null, avatar: null },
+        user: {
+          id: editorUserId,
+          username: 'editor',
+          nickname: null,
+          avatar: null,
+        },
       })
       .mockResolvedValueOnce({
         ...activeEditor,
         role: 'VIEWER',
         joinedAt: new Date(),
-        user: { id: editorUserId, username: 'editor', nickname: null, avatar: null },
+        user: {
+          id: editorUserId,
+          username: 'editor',
+          nickname: null,
+          avatar: null,
+        },
       });
-    dependencies.transactionClient.ledgerMember.updateMany.mockResolvedValue({ count: 1 });
+    dependencies.transactionClient.ledgerMember.updateMany.mockResolvedValue({
+      count: 1,
+    });
 
-    const result = await dependencies.service.updateRole(ownerUserId, ledgerId, editorMemberId, 'VIEWER');
+    const result = await dependencies.service.updateRole(
+      ownerUserId,
+      ledgerId,
+      editorMemberId,
+      'VIEWER',
+    );
 
     expect(dependencies.transactionClient.ledgerMember.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -144,10 +216,30 @@ describe('LedgerMemberService', () => {
     dependencies.transactionClient.ledgerMember.findUnique
       .mockResolvedValueOnce(activeOwner)
       .mockResolvedValueOnce(activeEditor);
-    dependencies.transactionClient.ledgerMember.updateMany.mockResolvedValue({ count: 1 });
+    dependencies.transactionClient.ledgerMember.updateMany.mockResolvedValue({
+      count: 1,
+    });
     dependencies.transactionClient.ledgerMember.findMany.mockResolvedValue([
-      { ...activeOwner, role: 'EDITOR', user: { id: ownerUserId, username: 'owner', nickname: null, avatar: null } },
-      { ...activeEditor, role: 'OWNER', user: { id: editorUserId, username: 'editor', nickname: null, avatar: null } },
+      {
+        ...activeOwner,
+        role: 'EDITOR',
+        user: {
+          id: ownerUserId,
+          username: 'owner',
+          nickname: null,
+          avatar: null,
+        },
+      },
+      {
+        ...activeEditor,
+        role: 'OWNER',
+        user: {
+          id: editorUserId,
+          username: 'editor',
+          nickname: null,
+          avatar: null,
+        },
+      },
     ]);
 
     const result = await dependencies.service.transferOwnership(

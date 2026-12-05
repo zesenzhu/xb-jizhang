@@ -44,6 +44,8 @@ describe('AttachmentService', () => {
     createDownloadUrl: jest.fn().mockResolvedValue('https://storage.example/read'),
     headObject: jest.fn().mockResolvedValue({ contentLength: 100, contentType: 'image/jpeg', etag: 'etag' }),
     readPrefix: jest.fn().mockResolvedValue(Buffer.from([0xff, 0xd8, 0xff])),
+    readObject: jest.fn().mockResolvedValue({ body: Buffer.from([0xff, 0xd8, 0xff]), contentType: 'image/jpeg' }),
+    putObject: jest.fn().mockResolvedValue(undefined),
     deleteObject: jest.fn().mockResolvedValue(undefined),
     ensureCors: jest.fn().mockResolvedValue(undefined),
   };

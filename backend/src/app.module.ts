@@ -16,6 +16,7 @@ import { UserModule } from './modules/user/user.module';
 import { TransactionModule } from './modules/transaction/transaction.module';
 import { StatisticsModule } from './modules/statistics/statistics.module';
 import { CategoryIconModule } from './modules/category-icon/category-icon.module';
+import { UserAvatarModule } from './modules/user-avatar/user-avatar.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { CategoryIconModule } from './modules/category-icon/category-icon.module
     TransactionModule,
     StatisticsModule,
     CategoryIconModule,
+    UserAvatarModule,
   ],
   controllers: [HealthController],
   providers: [HealthService],

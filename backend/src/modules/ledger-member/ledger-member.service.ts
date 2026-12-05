@@ -1,5 +1,11 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { toAvatarDescriptor } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import type { LedgerMemberSummary, OwnershipTransferResult } from './ledger-member.types';
 
@@ -10,14 +16,30 @@ const memberSelect = {
   role: true,
   status: true,
   joinedAt: true,
-  user: { select: { id: true, username: true, nickname: true, avatar: true } },
+  user: {
+    select: {
+      id: true,
+      username: true,
+      nickname: true,
+      currentAvatar: { select: { version: true, status: true } },
+    },
+  },
 } as const;
 
-type MemberRecord = Prisma.LedgerMemberGetPayload<{ select: typeof memberSelect }>;
+type MemberRecord = Prisma.LedgerMemberGetPayload<{
+  select: typeof memberSelect;
+}>;
 type PrismaClientLike = PrismaService | Prisma.TransactionClient;
 
 function toMemberSummary(member: MemberRecord): LedgerMemberSummary {
-  return member;
+  const { currentAvatar, ...user } = member.user;
+  return {
+    ...member,
+    user: {
+      ...user,
+      avatar: toAvatarDescriptor(currentAvatar),
+    },
+  };
 }
 
 @Injectable()
@@ -137,7 +159,10 @@ export class LedgerMemberService {
       if (target.id === actor.id || target.role === 'OWNER') {
         const currentOwner = await this.getMemberById(ledgerId, actor.id, transaction);
         if (!currentOwner) throw this.notFoundException();
-        return { previousOwner: toMemberSummary(currentOwner), newOwner: toMemberSummary(target) };
+        return {
+          previousOwner: toMemberSummary(currentOwner),
+          newOwner: toMemberSummary(target),
+        };
       }
 
       const previousOwner = await transaction.ledgerMember.updateMany({
@@ -159,7 +184,10 @@ export class LedgerMemberService {
       const previous = members.find(({ id }) => id === actor.id);
       const next = members.find(({ id }) => id === targetMemberId);
       if (!previous || !next) throw this.conflictException();
-      return { previousOwner: toMemberSummary(previous), newOwner: toMemberSummary(next) };
+      return {
+        previousOwner: toMemberSummary(previous),
+        newOwner: toMemberSummary(next),
+      };
     });
   }
 
@@ -193,7 +221,13 @@ export class LedgerMemberService {
   ) {
     return client.ledgerMember.findUnique({
       where: { ledgerId_userId: { ledgerId, userId } },
-      select: { id: true, ledgerId: true, userId: true, role: true, status: true },
+      select: {
+        id: true,
+        ledgerId: true,
+        userId: true,
+        role: true,
+        status: true,
+      },
     });
   }
 
@@ -202,10 +236,12 @@ export class LedgerMemberService {
     memberId: string,
     client: PrismaClientLike = this.prisma,
   ) {
-    return client.ledgerMember.findUnique({
-      where: { id: memberId },
-      select: memberSelect,
-    }).then((member) => (member?.ledgerId === ledgerId ? member : null));
+    return client.ledgerMember
+      .findUnique({
+        where: { id: memberId },
+        select: memberSelect,
+      })
+      .then((member) => (member?.ledgerId === ledgerId ? member : null));
   }
 
   private async ensureAnotherOwner(
@@ -214,17 +250,30 @@ export class LedgerMemberService {
     client: PrismaClientLike = this.prisma,
   ): Promise<void> {
     const ownerCount = await client.ledgerMember.count({
-      where: { ledgerId, status: 'ACTIVE', role: 'OWNER', NOT: { id: memberId } },
+      where: {
+        ledgerId,
+        status: 'ACTIVE',
+        role: 'OWNER',
+        NOT: { id: memberId },
+      },
     });
     if (ownerCount < 1) throw this.conflictException('账本至少需要保留一名 Owner');
   }
 
   private notFoundException(): NotFoundException {
-    return new NotFoundException({ code: 40401, message: '账本成员不存在', data: null });
+    return new NotFoundException({
+      code: 40401,
+      message: '账本成员不存在',
+      data: null,
+    });
   }
 
   private forbiddenException(): ForbiddenException {
-    return new ForbiddenException({ code: 40301, message: '账本成员权限不足', data: null });
+    return new ForbiddenException({
+      code: 40301,
+      message: '账本成员权限不足',
+      data: null,
+    });
   }
 
   private conflictException(message = '成员状态已变化，请刷新后重试'): ConflictException {

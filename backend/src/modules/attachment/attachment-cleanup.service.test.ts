@@ -9,6 +9,8 @@ describe('AttachmentCleanupService', () => {
     createDownloadUrl: jest.fn(),
     headObject: jest.fn(),
     readPrefix: jest.fn(),
+    readObject: jest.fn(),
+    putObject: jest.fn(),
     deleteObject: jest.fn().mockResolvedValue(undefined),
     ensureCors: jest.fn(),
   };

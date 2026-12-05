@@ -15,14 +15,15 @@ const adminUserSelect = {
   username: true,
   nickname: true,
   email: true,
-  avatar: true,
   isActive: true,
   createdAt: true,
   updatedAt: true,
   _count: { select: { ledgerMemberships: true } },
 } as const;
 
-type AdminUserRecord = Prisma.UserGetPayload<{ select: typeof adminUserSelect }>;
+type AdminUserRecord = Prisma.UserGetPayload<{
+  select: typeof adminUserSelect;
+}>;
 
 function maskEmail(email: string | null): string | null {
   if (!email) return null;
@@ -37,7 +38,6 @@ function toAdminUserSummary(user: AdminUserRecord) {
     username: user.username,
     nickname: user.nickname,
     email: maskEmail(user.email),
-    avatar: user.avatar,
     isActive: user.isActive,
     ledgerCount: user._count.ledgerMemberships,
     createdAt: user.createdAt,

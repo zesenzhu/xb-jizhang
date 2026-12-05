@@ -203,15 +203,28 @@ jobs:
                 echo "附件已开启时 OBJECT_STORAGE_PROVIDER 必须为 aliyun-oss" >&2
                 exit 1
               }
-              : "${OSS_REGION:?附件已开启，但 GitHub Environment 缺少 OSS_REGION}"
-              : "${OSS_ENDPOINT:?附件已开启，但 GitHub Environment 缺少 OSS_ENDPOINT}"
-              : "${OSS_INTERNAL_ENDPOINT:?附件已开启，但 GitHub Environment 缺少 OSS_INTERNAL_ENDPOINT}"
-              : "${OSS_BUCKET:?附件已开启，但 GitHub Environment 缺少 OSS_BUCKET}"
-              : "${OSS_ACCESS_KEY_ID:?附件已开启，但 GitHub Secret 缺少 OSS_ACCESS_KEY_ID}"
-              : "${OSS_ACCESS_KEY_SECRET:?附件已开启，但 GitHub Secret 缺少 OSS_ACCESS_KEY_SECRET}"
               ;;
             *)
               echo "ATTACHMENT_ENABLED 必须是 true 或 false" >&2
+              exit 1
+              ;;
+          esac
+          case "$OBJECT_STORAGE_PROVIDER" in
+            aliyun-oss)
+              : "${OSS_REGION:?对象存储使用 aliyun-oss，但 GitHub Environment 缺少 OSS_REGION}"
+              : "${OSS_ENDPOINT:?对象存储使用 aliyun-oss，但 GitHub Environment 缺少 OSS_ENDPOINT}"
+              : "${OSS_BUCKET:?对象存储使用 aliyun-oss，但 GitHub Environment 缺少 OSS_BUCKET}"
+              : "${OSS_ACCESS_KEY_ID:?对象存储使用 aliyun-oss，但 GitHub Secret 缺少 OSS_ACCESS_KEY_ID}"
+              : "${OSS_ACCESS_KEY_SECRET:?对象存储使用 aliyun-oss，但 GitHub Secret 缺少 OSS_ACCESS_KEY_SECRET}"
+              ;;
+            disabled)
+              [ "$ATTACHMENT_ENABLED" = "false" ] || {
+                echo "OBJECT_STORAGE_PROVIDER=disabled 时 ATTACHMENT_ENABLED 必须为 false" >&2
+                exit 1
+              }
+              ;;
+            *)
+              echo "生产部署仅支持 OBJECT_STORAGE_PROVIDER=aliyun-oss 或 disabled" >&2
               exit 1
               ;;
           esac

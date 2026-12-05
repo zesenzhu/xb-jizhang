@@ -4,10 +4,10 @@ import type {
   ObjectStorageUploadTarget,
 } from './object-storage.port';
 
-/** 附件功能关闭时仍允许应用启动；所有对象操作显式失败，避免误以为存储可用。 */
+/** 对象存储被显式关闭时仍允许应用启动；所有对象操作显式失败，避免误以为存储可用。 */
 export class DisabledObjectStorage implements ObjectStoragePort {
-  private unavailable(): never {
-    throw new Error('附件对象存储未启用');
+  private unavailable(): Error {
+    return new Error('对象存储未启用');
   }
 
   createUploadUrl(): Promise<ObjectStorageUploadTarget> {
@@ -23,6 +23,14 @@ export class DisabledObjectStorage implements ObjectStoragePort {
   }
 
   readPrefix(): Promise<Buffer> {
+    return Promise.reject(this.unavailable());
+  }
+
+  readObject(): Promise<{ body: Buffer; contentType: string | null }> {
+    return Promise.reject(this.unavailable());
+  }
+
+  putObject(): Promise<void> {
     return Promise.reject(this.unavailable());
   }
 

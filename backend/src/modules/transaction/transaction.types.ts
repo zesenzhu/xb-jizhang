@@ -1,4 +1,5 @@
 import type { CategoryIconSource, TransactionType } from '@prisma/client';
+import type { UserAvatarDescriptor } from '../auth/auth.types';
 
 export interface CreateTransactionInput {
   clientRequestId: string;
@@ -61,7 +62,12 @@ export interface TransactionSummary {
   source: string;
   clientRequestId: string;
   createdById: string;
-  createdBy: { id: string; username: string; nickname: string | null; avatar: string | null };
+  createdBy: {
+    id: string;
+    username: string;
+    nickname: string | null;
+    avatar: UserAvatarDescriptor | null;
+  };
   updatedById: string;
   payerId: string | null;
   version: number;
@@ -93,5 +99,9 @@ export interface TransactionSummary {
     color: string | null;
   } | null;
   account: { id: string; name: string; visibility: string } | null;
-  payer: { id: string; nickname: string | null } | null;
+  payer: {
+    id: string;
+    nickname: string | null;
+    avatar: UserAvatarDescriptor | null;
+  } | null;
 }

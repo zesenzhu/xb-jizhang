@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import { Temporal } from '@js-temporal/polyfill';
 import type { TransactionType } from '@prisma/client';
 import { CategoryIconService } from '../category-icon/category-icon.service';
+import { toLedgerAvatarDescriptor } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   CreateTransactionInput,
@@ -46,7 +47,18 @@ const transactionScalarSelect = {
 
 const transactionSelect = {
   ...transactionScalarSelect,
-  createdBy: { select: { id: true, username: true, nickname: true, avatar: true } },
+  createdBy: {
+    select: {
+      id: true,
+      username: true,
+      nickname: true,
+      currentAvatar: { select: { version: true, status: true } },
+      ledgerMemberships: {
+        where: { status: 'ACTIVE' },
+        select: { ledgerId: true },
+      },
+    },
+  },
   category: {
     select: {
       id: true,
@@ -62,7 +74,17 @@ const transactionSelect = {
     },
   },
   account: { select: { id: true, name: true, visibility: true } },
-  payer: { select: { id: true, nickname: true } },
+  payer: {
+    select: {
+      id: true,
+      nickname: true,
+      currentAvatar: { select: { version: true, status: true } },
+      ledgerMemberships: {
+        where: { status: 'ACTIVE' },
+        select: { ledgerId: true },
+      },
+    },
+  },
   attachments: {
     where: { status: 'ATTACHED', deletedAt: null },
     select: {
@@ -83,15 +105,14 @@ const transactionSelect = {
   },
 } as const;
 
-type TransactionRecord = Prisma.TransactionGetPayload<{ select: typeof transactionSelect }>;
-type TransactionScalarRecord = Prisma.TransactionGetPayload<{ select: typeof transactionScalarSelect }>;
+type TransactionRecord = Prisma.TransactionGetPayload<{
+  select: typeof transactionSelect;
+}>;
+type TransactionScalarRecord = Prisma.TransactionGetPayload<{
+  select: typeof transactionScalarSelect;
+}>;
 function isUniqueConstraintError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === 'P2002'
-  );
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
 }
 
 @Injectable()
@@ -125,8 +146,19 @@ export class TransactionService {
     }
 
     const category = await this.prisma.category.findFirst({
-      where: { id: input.categoryId, ledgerId, type: input.type, isActive: true },
-      select: { id: true, ledgerId: true, type: true, name: true, isActive: true },
+      where: {
+        id: input.categoryId,
+        ledgerId,
+        type: input.type,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        ledgerId: true,
+        type: true,
+        name: true,
+        isActive: true,
+      },
     });
     if (!category || category.type !== input.type) throw this.notFoundException();
 
@@ -159,7 +191,9 @@ export class TransactionService {
 
         if (input.accountId) {
           const balanceChange =
-            input.type === 'EXPENSE' ? { decrement: input.amountCents } : { increment: input.amountCents };
+            input.type === 'EXPENSE'
+              ? { decrement: input.amountCents }
+              : { increment: input.amountCents };
           const updatedAccount = await transaction.account.updateMany({
             where: { id: input.accountId, ledgerId, isActive: true },
             data: { currentBalanceCents: balanceChange },
@@ -190,7 +224,11 @@ export class TransactionService {
     }
   }
 
-  async getDetail(userId: string, ledgerId: string, transactionId: string): Promise<TransactionSummary> {
+  async getDetail(
+    userId: string,
+    ledgerId: string,
+    transactionId: string,
+  ): Promise<TransactionSummary> {
     const member = await this.getMembership(userId, ledgerId);
     if (!member || member.status !== 'ACTIVE') throw this.notFoundException();
     const record = await this.readDetailRecord(userId, ledgerId, transactionId);
@@ -225,10 +263,15 @@ export class TransactionService {
     const nextAmount = input.amountCents ?? current.amountCents;
     const nextOccurredAt =
       input.occurredAt === undefined ? current.occurredAt : this.parseOccurredAt(input.occurredAt);
-    if (!['EXPENSE', 'INCOME'].includes(nextType) || !Number.isInteger(nextAmount) || nextAmount <= 0) {
+    if (
+      !['EXPENSE', 'INCOME'].includes(nextType) ||
+      !Number.isInteger(nextAmount) ||
+      nextAmount <= 0
+    ) {
       throw this.invalidInputException();
     }
-    const nextNote = input.note === undefined ? current.note : this.normalizeOptionalText(input.note);
+    const nextNote =
+      input.note === undefined ? current.note : this.normalizeOptionalText(input.note);
 
     const nextAccountId = input.accountId === undefined ? current.accountId : input.accountId;
     const nextCategoryId = input.categoryId ?? current.categoryId;
@@ -239,7 +282,13 @@ export class TransactionService {
     }
     const category = await this.prisma.category.findFirst({
       where: { id: nextCategoryId, ledgerId, type: nextType, isActive: true },
-      select: { id: true, ledgerId: true, type: true, name: true, isActive: true },
+      select: {
+        id: true,
+        ledgerId: true,
+        type: true,
+        name: true,
+        isActive: true,
+      },
     });
     if (!category) throw this.notFoundException();
 
@@ -251,13 +300,32 @@ export class TransactionService {
 
     const updatedId = await this.prisma.$transaction(async (transaction) => {
       // 先恢复旧账单影响，再应用新账单影响，确保金额方向或账户切换时余额仍与未删除账单一致。
-      await this.applyBalanceChange(transaction, ledgerId, current.accountId, current.type, current.amountCents, 'restore');
+      await this.applyBalanceChange(
+        transaction,
+        ledgerId,
+        current.accountId,
+        current.type,
+        current.amountCents,
+        'restore',
+      );
       if (nextAccountId) {
-        await this.applyBalanceChange(transaction, ledgerId, nextAccountId, nextType, nextAmount, 'apply');
+        await this.applyBalanceChange(
+          transaction,
+          ledgerId,
+          nextAccountId,
+          nextType,
+          nextAmount,
+          'apply',
+        );
       }
 
       const result = await transaction.transaction.updateMany({
-        where: { id: transactionId, ledgerId, version: input.version, deletedAt: null },
+        where: {
+          id: transactionId,
+          ledgerId,
+          version: input.version,
+          deletedAt: null,
+        },
         data: {
           type: nextType,
           amountCents: nextAmount,
@@ -265,7 +333,8 @@ export class TransactionService {
           categoryId: nextCategoryId,
           accountId: nextAccountId,
           payerId: nextPayerId,
-          title: input.title === undefined ? current.title : this.normalizeOptionalText(input.title),
+          title:
+            input.title === undefined ? current.title : this.normalizeOptionalText(input.title),
           note: nextNote,
           noteUpdatedAt:
             nextNote === null
@@ -294,7 +363,8 @@ export class TransactionService {
             categoryId: nextCategoryId,
             accountId: nextAccountId,
             payerId: nextPayerId,
-            title: input.title === undefined ? current.title : this.normalizeOptionalText(input.title),
+            title:
+              input.title === undefined ? current.title : this.normalizeOptionalText(input.title),
             note: nextNote,
             noteUpdatedAt:
               nextNote === null
@@ -314,7 +384,12 @@ export class TransactionService {
   /**
    * 软删除账单并恢复余额；删除权限在服务端按账本角色和创建人再次校验。
    */
-  async remove(userId: string, ledgerId: string, transactionId: string, version: number): Promise<TransactionSummary> {
+  async remove(
+    userId: string,
+    ledgerId: string,
+    transactionId: string,
+    version: number,
+  ): Promise<TransactionSummary> {
     const member = await this.getMembership(userId, ledgerId);
     if (!member || member.status !== 'ACTIVE') throw this.notFoundException();
     if (!Number.isInteger(version) || version <= 0) throw this.invalidInputException();
@@ -335,11 +410,22 @@ export class TransactionService {
       // 软删除和余额恢复必须同事务提交，避免账单不可见但余额仍包含已删除记录。
       const result = await transaction.transaction.updateMany({
         where: { id: transactionId, ledgerId, version, deletedAt: null },
-        data: { deletedAt: new Date(), version: { increment: 1 }, updatedById: userId },
+        data: {
+          deletedAt: new Date(),
+          version: { increment: 1 },
+          updatedById: userId,
+        },
       });
       if (result.count !== 1) throw this.conflictException();
 
-      await this.applyBalanceChange(transaction, ledgerId, current.accountId, current.type, current.amountCents, 'restore');
+      await this.applyBalanceChange(
+        transaction,
+        ledgerId,
+        current.accountId,
+        current.type,
+        current.amountCents,
+        'restore',
+      );
       await transaction.transactionAttachment.updateMany({
         where: { transactionId, status: { in: ['PENDING', 'ATTACHED'] } },
         data: { status: 'DELETED', deletedAt: new Date() },
@@ -351,7 +437,11 @@ export class TransactionService {
           operatorId: userId,
           action: 'DELETE',
           beforeData: this.toAuditData(current),
-          afterData: { ...this.toAuditData(current), deletedAt: new Date().toISOString(), version: current.version + 1 },
+          afterData: {
+            ...this.toAuditData(current),
+            deletedAt: new Date().toISOString(),
+            version: current.version + 1,
+          },
         },
       });
       return transactionId;
@@ -376,8 +466,7 @@ export class TransactionService {
     if (!member || member.status !== 'ACTIVE') throw this.notFoundException();
 
     let categoryContext:
-      | { id: string; type: 'EXPENSE' | 'INCOME'; parentId: string | null }
-      | undefined;
+      { id: string; type: 'EXPENSE' | 'INCOME'; parentId: string | null } | undefined;
     if (categoryId !== undefined) {
       const category = await this.prisma.category.findFirst({
         where: { id: categoryId, ledgerId },
@@ -398,7 +487,6 @@ export class TransactionService {
         ? Prisma.sql`
             CASE
               WHEN c.id = ${categoryContext.id} OR c.parent_id = ${categoryContext.id} THEN 0
-              WHEN t.type = ${categoryContext.type} AND t.category_id IS NULL THEN 2
               ELSE 1
             END
           `
@@ -406,7 +494,6 @@ export class TransactionService {
             CASE
               WHEN c.id = ${categoryContext.id} THEN 0
               WHEN c.id = ${categoryContext.parentId} OR c.parent_id = ${categoryContext.parentId} THEN 1
-              WHEN t.type = ${categoryContext.type} AND t.category_id IS NULL THEN 3
               ELSE 2
             END
           `
@@ -488,12 +575,14 @@ export class TransactionService {
         : query.categoryId === undefined
           ? {}
           : { categoryId: query.categoryId }),
-      ...(query.uncategorized === true || query.categoryRootId === undefined ? {} : {
-        OR: [
-          { categoryId: query.categoryRootId },
-          { category: { parentId: query.categoryRootId } },
-        ],
-      }),
+      ...(query.uncategorized === true || query.categoryRootId === undefined
+        ? {}
+        : {
+            OR: [
+              { categoryId: query.categoryRootId },
+              { category: { parentId: query.categoryRootId } },
+            ],
+          }),
       ...(query.accountId === undefined ? {} : { accountId: query.accountId }),
       ...(query.payerId === undefined ? {} : { payerId: query.payerId }),
       ...(query.createdById === undefined ? {} : { createdById: query.createdById }),
@@ -502,7 +591,11 @@ export class TransactionService {
         {
           OR: [
             { accountId: null },
-            { account: { OR: [{ visibility: 'SHARED' }, { visibility: 'PRIVATE', ownerId: userId }] } },
+            {
+              account: {
+                OR: [{ visibility: 'SHARED' }, { visibility: 'PRIVATE', ownerId: userId }],
+              },
+            },
           ],
         },
         ...(keywordCondition ? [keywordCondition] : []),
@@ -536,10 +629,16 @@ export class TransactionService {
     fallback?: TransactionRecord,
     includeDeleted = false,
   ): Promise<TransactionRecord> {
-    const record = fallback ?? (await this.prisma.transaction.findFirst({
-      where: { id: transactionId, ledgerId, ...(includeDeleted ? {} : { deletedAt: null }) },
-      select: transactionSelect,
-    }));
+    const record =
+      fallback ??
+      (await this.prisma.transaction.findFirst({
+        where: {
+          id: transactionId,
+          ledgerId,
+          ...(includeDeleted ? {} : { deletedAt: null }),
+        },
+        select: transactionSelect,
+      }));
     if (!record || (!includeDeleted && record.deletedAt)) throw this.notFoundException();
     if (record.account?.visibility === 'PRIVATE') {
       const account = await this.prisma.account.findFirst({
@@ -566,13 +665,21 @@ export class TransactionService {
         isActive: true,
         OR: [{ visibility: 'SHARED' }, { visibility: 'PRIVATE', ownerId: userId }],
       },
-      select: { id: true, ledgerId: true, ownerId: true, visibility: true, isActive: true },
+      select: {
+        id: true,
+        ledgerId: true,
+        ownerId: true,
+        visibility: true,
+        isActive: true,
+      },
     });
   }
 
   private async applyBalanceChange(
     transaction: {
-      account: { updateMany: (args: { where: object; data: object }) => Promise<{ count: number }> };
+      account: {
+        updateMany: (args: { where: object; data: object }) => Promise<{ count: number }>;
+      };
     },
     ledgerId: string,
     accountId: string | null,
@@ -585,7 +692,11 @@ export class TransactionService {
     const shouldIncrement = direction === 'restore' ? isExpense : !isExpense;
     const result = await transaction.account.updateMany({
       where: { id: accountId, ledgerId },
-      data: { currentBalanceCents: shouldIncrement ? { increment: amountCents } : { decrement: amountCents } },
+      data: {
+        currentBalanceCents: shouldIncrement
+          ? { increment: amountCents }
+          : { decrement: amountCents },
+      },
     });
     if (result.count !== 1) throw this.notFoundException();
   }
@@ -651,11 +762,7 @@ export class TransactionService {
     if (category && 'iconSource' in category) {
       let iconUrl: string | null = null;
       let iconUrlExpiresAt: Date | null = null;
-      if (
-        category.iconSource === 'IMAGE' &&
-        category.iconAssetId &&
-        this.categoryIconService
-      ) {
+      if (category.iconSource === 'IMAGE' && category.iconAssetId && this.categoryIconService) {
         const signed = await this.categoryIconService.getBoundIconUrl(
           userId,
           record.ledgerId,
@@ -668,32 +775,77 @@ export class TransactionService {
     }
     return {
       ...summary,
+      createdBy: {
+        id: record.createdBy.id,
+        username: record.createdBy.username,
+        nickname: record.createdBy.nickname,
+        avatar: toLedgerAvatarDescriptor(
+          record.createdBy.currentAvatar,
+          record.createdBy.ledgerMemberships,
+          record.ledgerId,
+        ),
+      },
+      payer: record.payer
+        ? {
+            id: record.payer.id,
+            nickname: record.payer.nickname,
+            avatar: toLedgerAvatarDescriptor(
+              record.payer.currentAvatar,
+              record.payer.ledgerMemberships,
+              record.ledgerId,
+            ),
+          }
+        : null,
       category,
       attachmentCount: _count?.attachments ?? summary.attachments?.length ?? 0,
     };
   }
 
   private invalidInputException(): BadRequestException {
-    return new BadRequestException({ code: 40021, message: '账单参数不合法', data: null });
+    return new BadRequestException({
+      code: 40021,
+      message: '账单参数不合法',
+      data: null,
+    });
   }
 
   private invalidCategoryFilterException(): BadRequestException {
-    return new BadRequestException({ code: 40023, message: '分类筛选参数不合法', data: null });
+    return new BadRequestException({
+      code: 40023,
+      message: '分类筛选参数不合法',
+      data: null,
+    });
   }
 
   private forbiddenException(): ForbiddenException {
-    return new ForbiddenException({ code: 40321, message: '当前成员不能管理账单', data: null });
+    return new ForbiddenException({
+      code: 40321,
+      message: '当前成员不能管理账单',
+      data: null,
+    });
   }
 
   private notFoundException(): NotFoundException {
-    return new NotFoundException({ code: 40421, message: '账单资源不存在', data: null });
+    return new NotFoundException({
+      code: 40421,
+      message: '账单资源不存在',
+      data: null,
+    });
   }
 
   private idempotencyConflictException(): ConflictException {
-    return new ConflictException({ code: 40922, message: '幂等请求处理冲突，请重试', data: null });
+    return new ConflictException({
+      code: 40922,
+      message: '幂等请求处理冲突，请重试',
+      data: null,
+    });
   }
 
   private conflictException(): ConflictException {
-    return new ConflictException({ code: 40922, message: '账单版本冲突，请刷新后重试', data: null });
+    return new ConflictException({
+      code: 40922,
+      message: '账单版本冲突，请刷新后重试',
+      data: null,
+    });
   }
 }

@@ -1,8 +1,4 @@
-import {
-  ConflictException,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -28,7 +24,7 @@ const safeUserSelect = {
   username: true,
   nickname: true,
   email: true,
-  avatar: true,
+  currentAvatar: { select: { version: true, status: true } },
   isActive: true,
   createdAt: true,
   updatedAt: true,
@@ -41,12 +37,7 @@ function hashToken(token: string): string {
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === 'P2002'
-  );
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
 }
 
 @Injectable()
@@ -58,10 +49,7 @@ export class AuthService {
     private readonly configService: ConfigService,
   ) {}
 
-  async register(
-    input: RegisterInput,
-    metadata: SessionMetadata = {},
-  ): Promise<RegisterResult> {
+  async register(input: RegisterInput, metadata: SessionMetadata = {}): Promise<RegisterResult> {
     const passwordHash = await this.passwordService.hash(input.password);
     const refreshToken = this.createRefreshToken();
     const normalizedEmail = normalizeEmail(input.email);
@@ -101,7 +89,9 @@ export class AuthService {
             defaultLedgerId: ledger.id,
           },
         });
-        await transaction.category.createMany({ data: getDefaultCategoryData(ledger.id) });
+        await transaction.category.createMany({
+          data: getDefaultCategoryData(ledger.id),
+        });
         await this.createRefreshSession(transaction, user.id, refreshToken, metadata);
 
         return { user, ledger };
@@ -128,16 +118,17 @@ export class AuthService {
     }
   }
 
-  async login(
-    input: LoginInput,
-    metadata: SessionMetadata = {},
-  ): Promise<LoginResult> {
+  async login(input: LoginInput, metadata: SessionMetadata = {}): Promise<LoginResult> {
     const user = await this.prisma.user.findUnique({
       where: { username: input.username },
       select: { ...safeUserSelect, passwordHash: true },
     });
 
-    if (!user || !user.isActive || !(await this.passwordService.verify(input.password, user.passwordHash))) {
+    if (
+      !user ||
+      !user.isActive ||
+      !(await this.passwordService.verify(input.password, user.passwordHash))
+    ) {
       throw new UnauthorizedException('用户名或密码错误');
     }
 
@@ -180,7 +171,7 @@ export class AuthService {
     const tokenHash = hashToken(refreshToken);
     const session = await this.prisma.refreshSession.findUnique({
       where: { tokenHash },
-      include: { user: true },
+      include: { user: { select: safeUserSelect } },
     });
 
     if (!session) throw this.refreshTokenException('刷新凭证无效');
@@ -237,7 +228,11 @@ export class AuthService {
       where: { id: userId },
       select: { passwordHash: true, isActive: true },
     });
-    if (!user || !user.isActive || !(await this.passwordService.verify(input.currentPassword, user.passwordHash))) {
+    if (
+      !user ||
+      !user.isActive ||
+      !(await this.passwordService.verify(input.currentPassword, user.passwordHash))
+    ) {
       throw new UnauthorizedException('当前密码错误');
     }
 

@@ -69,7 +69,9 @@ export class S3ObjectStorage implements ObjectStoragePort {
     return getSignedUrl(
       this.signingClient,
       new GetObjectCommand({ Bucket: this.options.bucket, Key: objectKey }),
-      { expiresIn: expiresInSeconds },
+      {
+        expiresIn: expiresInSeconds,
+      },
     );
   }
 
@@ -94,6 +96,41 @@ export class S3ObjectStorage implements ObjectStoragePort {
     );
     if (!result.Body) return Buffer.alloc(0);
     return Buffer.from(await result.Body.transformToByteArray());
+  }
+
+  async readObject(objectKey: string, maxBytes: number) {
+    const result = await this.operationClient.send(
+      new GetObjectCommand({ Bucket: this.options.bucket, Key: objectKey }),
+    );
+    const declaredLength = result.ContentLength;
+    if (declaredLength !== undefined && declaredLength > maxBytes) {
+      throw new RangeError('对象大小超过读取限制');
+    }
+    if (!result.Body) return { body: Buffer.alloc(0), contentType: result.ContentType ?? null };
+
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    for await (const chunk of result.Body as AsyncIterable<Uint8Array>) {
+      const buffer = Buffer.from(chunk);
+      totalBytes += buffer.length;
+      if (totalBytes > maxBytes) throw new RangeError('对象大小超过读取限制');
+      chunks.push(buffer);
+    }
+    return {
+      body: Buffer.concat(chunks, totalBytes),
+      contentType: result.ContentType ?? null,
+    };
+  }
+
+  async putObject(objectKey: string, body: Buffer, contentType: string): Promise<void> {
+    await this.operationClient.send(
+      new PutObjectCommand({
+        Bucket: this.options.bucket,
+        Key: objectKey,
+        Body: body,
+        ContentType: contentType,
+      }),
+    );
   }
 
   async deleteObject(objectKey: string): Promise<void> {

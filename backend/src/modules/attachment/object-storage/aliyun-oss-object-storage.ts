@@ -53,7 +53,9 @@ export class AliyunOssObjectStorage implements ObjectStoragePort {
   }
 
   async createDownloadUrl(objectKey: string, expiresInSeconds: number): Promise<string> {
-    return this.signingClient.signatureUrl(objectKey, { expires: expiresInSeconds });
+    return this.signingClient.signatureUrl(objectKey, {
+      expires: expiresInSeconds,
+    });
   }
 
   async headObject(objectKey: string): Promise<ObjectStorageHead> {
@@ -72,6 +74,25 @@ export class AliyunOssObjectStorage implements ObjectStoragePort {
       headers: { Range: `bytes=0-${Math.max(bytes - 1, 0)}` },
     });
     return Buffer.isBuffer(result.content) ? result.content : Buffer.from(result.content);
+  }
+
+  async readObject(objectKey: string, maxBytes: number) {
+    const result = await this.operationClient.get(objectKey, {
+      headers: { Range: `bytes=0-${maxBytes}` },
+    });
+    const body = Buffer.isBuffer(result.content) ? result.content : Buffer.from(result.content);
+    if (body.length > maxBytes) throw new RangeError('对象大小超过读取限制');
+    const headers = result.res.headers as Record<string, string | undefined>;
+    return {
+      body,
+      contentType: headers['content-type'] ?? null,
+    };
+  }
+
+  async putObject(objectKey: string, body: Buffer, contentType: string): Promise<void> {
+    await this.operationClient.put(objectKey, body, {
+      headers: { 'Content-Type': contentType },
+    });
   }
 
   async deleteObject(objectKey: string): Promise<void> {
