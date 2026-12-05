@@ -25,6 +25,7 @@
 
 ## 技能路由
 
+- 新需求、迭代交付、前后端接口协作及联调验收：阅读 `feature-delivery-workflow`，按当前对话角色完成阶段交付。
 - 修改 NestJS、Prisma、认证、账本接口或同步逻辑：阅读 `backend-dev-guide` 和 `typescript-type-convention`。
 - 修改 Next.js 页面、Axios、Zustand、PWA 或离线队列：阅读 `frontend-dev-guide` 和 `typescript-type-convention`。
 - 新增或重构代码时：阅读 `commenting-convention`。
