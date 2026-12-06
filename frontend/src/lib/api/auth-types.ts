@@ -5,12 +5,16 @@ export interface ApiSuccessResponse<T> {
   data: T;
 }
 
+export interface UserAvatarDescriptor {
+  version: string;
+}
+
 export interface UserSummary {
   id: string;
   username: string;
   nickname: string | null;
   email: string | null;
-  avatar: string | null;
+  avatar: UserAvatarDescriptor | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

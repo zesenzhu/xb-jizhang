@@ -1,4 +1,5 @@
 import type { ApiSuccessResponse } from './auth-types';
+import type { UserAvatarDescriptor } from './auth-types';
 import type { TransactionAttachmentSummary } from './attachment-types';
 import type { CategoryIconSource } from './category-types';
 
@@ -56,7 +57,7 @@ export interface TransactionSummary {
     id: string;
     username: string;
     nickname: string | null;
-    avatar: string | null;
+    avatar: UserAvatarDescriptor | null;
   } | null;
   updatedById: string;
   payerId: string | null;

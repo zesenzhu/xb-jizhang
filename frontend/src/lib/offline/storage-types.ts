@@ -81,6 +81,20 @@ export interface AttachmentBlobCacheRecord {
   createdAt: string;
 }
 
+export interface AvatarBlobCacheRecord {
+  cacheKey: string;
+  userId: string;
+  context: 'own' | `ledger:${string}`;
+  targetUserId: string;
+  version: string;
+  size: 'thumbnail' | 'original';
+  blob: Blob;
+  mimeType: string;
+  sizeBytes: number;
+  lastAccessedAt: string;
+  createdAt: string;
+}
+
 export type QuerySnapshotKind =
   | 'transactions'
   | 'transaction-details'

@@ -7,6 +7,7 @@ import type {
 } from '@/lib/api/transaction-types';
 import type {
   AttachmentBlobCacheRecord,
+  AvatarBlobCacheRecord,
   CacheMetadataRecord,
   LocalCacheStats,
   OfflineAttachmentRecord,
@@ -17,12 +18,22 @@ import type {
 } from './storage-types';
 
 const DATABASE_NAME = 'xiaobao-jizhang-local';
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 export const IMAGE_CACHE_LIMIT_BYTES = 100 * 1024 * 1024;
 export const TRANSACTION_SNAPSHOT_LIMIT = 500;
 
 export function attachmentCacheKey(userId: string, ledgerId: string, attachmentId: string): string {
   return `${userId}:ledger:${ledgerId}:attachment:${attachmentId}`;
+}
+
+export function avatarCacheKey(
+  userId: string,
+  context: 'own' | `ledger:${string}`,
+  targetUserId: string,
+  version: string,
+  size: 'thumbnail' | 'original',
+): string {
+  return `${userId}:avatar:${context}:target:${targetUserId}:version:${version}:size:${size}`;
 }
 
 interface OfflineDatabase extends DBSchema {
@@ -73,6 +84,14 @@ interface OfflineDatabase extends DBSchema {
       'by-last-accessed': string;
     };
   };
+  'avatar-blobs': {
+    key: string;
+    value: AvatarBlobCacheRecord;
+    indexes: {
+      'by-user': string;
+      'by-last-accessed': string;
+    };
+  };
   'cache-metadata': {
     key: string;
     value: CacheMetadataRecord;
@@ -89,6 +108,7 @@ type OfflineStoreName =
   | 'transaction-details'
   | 'attachment-summaries'
   | 'attachment-blobs'
+  | 'avatar-blobs'
   | 'cache-metadata';
 
 let databasePromise: Promise<IDBPDatabase<OfflineDatabase>> | null = null;
@@ -125,6 +145,11 @@ function getDatabase(): Promise<IDBPDatabase<OfflineDatabase>> {
       }
       if (!database.objectStoreNames.contains('attachment-blobs')) {
         const store = database.createObjectStore('attachment-blobs', { keyPath: 'cacheKey' });
+        store.createIndex('by-user', 'userId');
+        store.createIndex('by-last-accessed', 'lastAccessedAt');
+      }
+      if (!database.objectStoreNames.contains('avatar-blobs')) {
+        const store = database.createObjectStore('avatar-blobs', { keyPath: 'cacheKey' });
         store.createIndex('by-user', 'userId');
         store.createIndex('by-last-accessed', 'lastAccessedAt');
       }
@@ -374,20 +399,51 @@ export async function saveAttachmentBlob(
   const currentTotal = await getImageBytes(database, record.userId);
   const remaining = Math.max(0, IMAGE_CACHE_LIMIT_BYTES - currentTotal + (current?.sizeBytes ?? 0));
   if (record.sizeBytes > remaining) {
-    const candidates = (await database.getAllFromIndex('attachment-blobs', 'by-user', record.userId))
+    const candidates = [
+      ...(await database.getAllFromIndex('attachment-blobs', 'by-user', record.userId)),
+      ...(await database.getAllFromIndex('avatar-blobs', 'by-user', record.userId)),
+    ]
       .filter((item) => item.cacheKey !== record.cacheKey)
       .sort((left, right) => left.lastAccessedAt.localeCompare(right.lastAccessedAt));
     let available = remaining;
-    const transaction = database.transaction('attachment-blobs', 'readwrite');
+    const transaction = database.transaction(['attachment-blobs', 'avatar-blobs'], 'readwrite');
     for (const candidate of candidates) {
       if (record.sizeBytes <= available) break;
-      transaction.store.delete(candidate.cacheKey);
+      transaction.objectStore('attachment-blobs').delete(candidate.cacheKey);
+      transaction.objectStore('avatar-blobs').delete(candidate.cacheKey);
       available += candidate.sizeBytes;
     }
     await transaction.done;
     if (record.sizeBytes > available) return;
   }
   await database.put('attachment-blobs', record);
+}
+
+/** 头像与账单图片共享 100 MB 上限，并按最近访问时间淘汰，避免头像缓存挤占离线账单图片。 */
+export async function saveAvatarBlob(record: AvatarBlobCacheRecord): Promise<void> {
+  const database = await getDatabase();
+  const current = await database.get('avatar-blobs', record.cacheKey);
+  const currentTotal = await getImageBytes(database, record.userId);
+  const remaining = Math.max(0, IMAGE_CACHE_LIMIT_BYTES - currentTotal + (current?.sizeBytes ?? 0));
+  if (record.sizeBytes > remaining) {
+    const candidates = [
+      ...(await database.getAllFromIndex('attachment-blobs', 'by-user', record.userId)),
+      ...(await database.getAllFromIndex('avatar-blobs', 'by-user', record.userId)),
+    ]
+      .filter((item) => item.cacheKey !== record.cacheKey)
+      .sort((left, right) => left.lastAccessedAt.localeCompare(right.lastAccessedAt));
+    let available = remaining;
+    const transaction = database.transaction(['attachment-blobs', 'avatar-blobs'], 'readwrite');
+    for (const candidate of candidates) {
+      if (record.sizeBytes <= available) break;
+      transaction.objectStore('attachment-blobs').delete(candidate.cacheKey);
+      transaction.objectStore('avatar-blobs').delete(candidate.cacheKey);
+      available += candidate.sizeBytes;
+    }
+    await transaction.done;
+    if (record.sizeBytes > available) return;
+  }
+  await database.put('avatar-blobs', record);
 }
 
 export async function readAttachmentBlob(
@@ -403,9 +459,55 @@ export async function readAttachmentBlob(
   return record.blob;
 }
 
+export async function readAvatarBlob(
+  userId: string,
+  context: 'own' | `ledger:${string}`,
+  targetUserId: string,
+  version: string,
+  size: 'thumbnail' | 'original',
+): Promise<Blob | null> {
+  const database = await getDatabase();
+  const cacheKey = avatarCacheKey(userId, context, targetUserId, version, size);
+  const record = await database.get('avatar-blobs', cacheKey);
+  if (!record) return null;
+  await database.put('avatar-blobs', { ...record, lastAccessedAt: new Date().toISOString() });
+  return record.blob;
+}
+
+export async function deleteAvatarBlob(
+  userId: string,
+  context: 'own' | `ledger:${string}`,
+  targetUserId: string,
+  version: string,
+  size?: 'thumbnail' | 'original',
+): Promise<void> {
+  const database = await getDatabase();
+  const keys: string[] = [];
+  if (size) {
+    keys.push(avatarCacheKey(userId, context, targetUserId, version, size));
+  } else {
+    const records = await database.getAllFromIndex('avatar-blobs', 'by-user', userId);
+    for (const record of records) {
+      if (
+        record.context === context &&
+        record.targetUserId === targetUserId &&
+        record.version === version
+      ) {
+        keys.push(record.cacheKey);
+      }
+    }
+  }
+  const transaction = database.transaction('avatar-blobs', 'readwrite');
+  for (const key of keys) transaction.store.delete(key);
+  await transaction.done;
+}
+
 async function getImageBytes(database: IDBPDatabase<OfflineDatabase>, userId: string): Promise<number> {
-  const records = await database.getAllFromIndex('attachment-blobs', 'by-user', userId);
-  return records.reduce((total, record) => total + record.sizeBytes, 0);
+  const [attachments, avatars] = await Promise.all([
+    database.getAllFromIndex('attachment-blobs', 'by-user', userId),
+    database.getAllFromIndex('avatar-blobs', 'by-user', userId),
+  ]);
+  return [...attachments, ...avatars].reduce((total, record) => total + record.sizeBytes, 0);
 }
 
 export async function recordLastSync(userId: string, lastSyncAt: string): Promise<void> {
@@ -421,16 +523,17 @@ export async function recordLastSync(userId: string, lastSyncAt: string): Promis
 
 export async function getLocalCacheStats(userId: string): Promise<LocalCacheStats> {
   const database = await getDatabase();
-  const [blobs, snapshots, transactions, attachments, metadata] = await Promise.all([
+  const [attachmentBlobs, avatarBlobs, snapshots, transactions, attachments, metadata] = await Promise.all([
     database.getAllFromIndex('attachment-blobs', 'by-user', userId),
+    database.getAllFromIndex('avatar-blobs', 'by-user', userId),
     database.getAllFromIndex('query-snapshots', 'by-user', userId),
     database.getAllFromIndex('transaction-outbox', 'by-user', userId),
     database.getAllFromIndex('attachment-outbox', 'by-user', userId),
     database.get('cache-metadata', userCacheKey(userId, 'sync')),
   ]);
   return {
-    imageBytes: blobs.reduce((total, blob) => total + blob.sizeBytes, 0),
-    imageCount: blobs.length,
+    imageBytes: [...attachmentBlobs, ...avatarBlobs].reduce((total, blob) => total + blob.sizeBytes, 0),
+    imageCount: attachmentBlobs.length + avatarBlobs.length,
     transactionSnapshotCount: snapshots
       .filter((snapshot) => snapshot.kind === 'transactions')
       .reduce((total, snapshot) => total + snapshot.recordCount, 0),
@@ -442,12 +545,17 @@ export async function getLocalCacheStats(userId: string): Promise<LocalCacheStat
 
 export async function clearImageCache(userId: string): Promise<void> {
   const database = await getDatabase();
-  const [blobs, summaries] = await Promise.all([
+  const [blobs, avatars, summaries] = await Promise.all([
     database.getAllFromIndex('attachment-blobs', 'by-user', userId),
+    database.getAllFromIndex('avatar-blobs', 'by-user', userId),
     database.getAllFromIndex('attachment-summaries', 'by-user', userId),
   ]);
-  const transaction = database.transaction(['attachment-blobs', 'attachment-summaries'], 'readwrite');
+  const transaction = database.transaction(
+    ['attachment-blobs', 'avatar-blobs', 'attachment-summaries'],
+    'readwrite',
+  );
   for (const blob of blobs) transaction.objectStore('attachment-blobs').delete(blob.cacheKey);
+  for (const avatar of avatars) transaction.objectStore('avatar-blobs').delete(avatar.cacheKey);
   for (const summary of summaries) {
     transaction.objectStore('attachment-summaries').put({
       ...summary,
@@ -491,6 +599,7 @@ export async function clearAllLocalData(userId: string): Promise<void> {
     'transaction-details',
     'attachment-summaries',
     'attachment-blobs',
+    'avatar-blobs',
     'cache-metadata',
   ];
   const records = await Promise.all(

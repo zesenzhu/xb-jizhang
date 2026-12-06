@@ -1,9 +1,11 @@
+import type { UserAvatarDescriptor } from '@/lib/api/auth-types';
+
 export interface SafeUser {
   id: string;
   username: string;
   nickname: string | null;
   email: string | null;
-  avatar: string | null;
+  avatar: UserAvatarDescriptor | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

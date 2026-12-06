@@ -5,17 +5,22 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ProfileEntryList, type ProfileEntry } from '@/components/profile/ProfileEntryList';
 import { LogOut } from 'lucide-react';
+import { Avatar } from '@/components/common/Avatar';
+import type { UserAvatarDescriptor } from '@/lib/api/auth-types';
 
 export interface ProfileViewProps {
   user: {
+    id: string;
     nickname: string | null;
     username: string;
+    avatar: UserAvatarDescriptor | null;
     createdAt: string;
   } | null;
   entries: readonly ProfileEntry[];
   invitationBadge?: number | null;
   isLoggingOut: boolean;
   onLogout: () => void;
+  onViewAvatar: () => void;
 }
 
 export function ProfileView({
@@ -24,6 +29,7 @@ export function ProfileView({
   invitationBadge,
   isLoggingOut,
   onLogout,
+  onViewAvatar,
 }: ProfileViewProps): React.JSX.Element {
   const displayName = user ? (user.nickname ?? user.username) : '未登录';
   const initial = (displayName.trim()[0] ?? '?').toUpperCase();
@@ -57,10 +63,27 @@ export function ProfileView({
       {/* 用户卡 */}
       <div className="rounded-2xl border border-app-border bg-app-card p-5 space-y-4 shadow-xs">
         <div className="flex items-center gap-4">
-          {/* 头像圆 */}
-          <div className="size-14 rounded-full bg-primary/10 text-primary font-bold text-lg flex items-center justify-center shrink-0 border border-app-border">
-            <span>{initial}</span>
-          </div>
+          {user ? (
+            <button
+              type="button"
+              className="relative shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              onClick={onViewAvatar}
+              aria-label="查看头像"
+            >
+              <Avatar
+                viewerUserId={user.id}
+                targetUserId={user.id}
+                avatar={user.avatar}
+                name={displayName}
+                size="lg"
+                imageSize="thumbnail"
+              />
+            </button>
+          ) : (
+            <div className="size-14 shrink-0 rounded-full border border-app-border bg-primary/10 text-lg font-bold text-primary flex items-center justify-center">
+              <span>{initial}</span>
+            </div>
+          )}
 
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-2">

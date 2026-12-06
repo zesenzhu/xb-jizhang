@@ -5,7 +5,6 @@ import type { UserSummary } from './auth-types';
 export interface UpdateCurrentUserInput {
   nickname?: string;
   email?: string;
-  avatar?: string;
 }
 
 /** 修改个人资料；只提交用户实际改动的字段，避免把邮箱等字段意外清空。 */

@@ -631,6 +631,7 @@ export function BillDetailContainer({
       <PayerPickerSheet
         open={payerPickerOpen}
         onOpenChange={setPayerPickerOpen}
+        ledgerId={ledgerId}
         members={members}
         selectedId={form.payerId}
         onSelect={(payerId) => dispatch({ kind: 'setPayer', payerId })}

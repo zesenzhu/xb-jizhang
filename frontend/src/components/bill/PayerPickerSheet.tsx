@@ -4,6 +4,8 @@ import * as React from 'react';
 import { cn } from '@/lib/utils';
 import type { LedgerMemberSummary } from '@/lib/api/member-types';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
+import { Avatar } from '@/components/common/Avatar';
+import { useUserAuthStore } from '@/store/userAuthStore';
 
 export interface PayerPickerSheetProps {
   open: boolean;
@@ -11,6 +13,7 @@ export interface PayerPickerSheetProps {
   members: readonly LedgerMemberSummary[];
   selectedId: string | null;
   onSelect: (payerId: string | null) => void;
+  ledgerId: string;
 }
 
 /** 选择实际付款人；付款人使用成员 userId，而不是 ledgerMember 记录 ID。 */
@@ -20,7 +23,9 @@ export function PayerPickerSheet({
   members,
   selectedId,
   onSelect,
+  ledgerId,
 }: PayerPickerSheetProps): React.JSX.Element {
+  const viewerUserId = useUserAuthStore((state) => state.currentUser?.id ?? null);
   return (
     <BottomSheet open={open} onOpenChange={onOpenChange} layer="nested" title="选择付款人">
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
@@ -56,15 +61,26 @@ export function PayerPickerSheet({
                 }}
                 className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors active:bg-app-card-subtle/60"
               >
-                <span
-                  className={cn(
-                    'text-sm',
-                    member.userId === selectedId
-                      ? 'font-semibold text-primary'
-                      : 'text-text-main',
-                  )}
-                >
-                  {name}
+                <span className="flex min-w-0 items-center gap-3">
+                  <Avatar
+                    viewerUserId={viewerUserId}
+                    targetUserId={member.user.id}
+                    ledgerId={ledgerId}
+                    avatar={member.user.avatar}
+                    name={name}
+                    size="sm"
+                    imageSize="thumbnail"
+                  />
+                  <span
+                    className={cn(
+                      'truncate text-sm',
+                      member.userId === selectedId
+                        ? 'font-semibold text-primary'
+                        : 'text-text-main',
+                    )}
+                  >
+                    {name}
+                  </span>
                 </span>
                 {member.userId === selectedId && (
                   <span className="text-[11px] text-primary">已选</span>

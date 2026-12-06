@@ -6,6 +6,7 @@ import type { LedgerMemberSummary } from '@/lib/api/member-types';
 import { LedgerBadge } from '@/components/common/LedgerBadge';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { Avatar } from '@/components/common/Avatar';
 
 export interface MemberListProps {
   members: readonly LedgerMemberSummary[];
@@ -35,7 +36,6 @@ export function MemberList({
       {members.map((member) => {
         const isSelf = Boolean(currentUserId && member.user.id === currentUserId);
         const displayName = member.user.nickname ?? member.user.username;
-        const initial = (displayName.trim()[0] ?? '?').toUpperCase();
         const joinedDate = member.joinedAt
           ? new Date(member.joinedAt).toLocaleDateString('zh-CN', {
               year: 'numeric',
@@ -53,19 +53,15 @@ export function MemberList({
           >
             {/* 头像 + 信息 */}
             <div className="flex items-center gap-3 min-w-0 flex-1">
-              {/* 头像圆（avatar 有则 <img>，否则首字） */}
-              <div className="size-10 rounded-full bg-primary/10 text-primary font-medium flex items-center justify-center shrink-0 overflow-hidden text-sm select-none border border-app-border">
-                {member.user.avatar ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={member.user.avatar}
-                    alt={displayName}
-                    className="size-full object-cover"
-                  />
-                ) : (
-                  <span>{initial}</span>
-                )}
-              </div>
+              <Avatar
+                viewerUserId={currentUserId}
+                targetUserId={member.user.id}
+                ledgerId={member.ledgerId}
+                avatar={member.user.avatar}
+                name={displayName}
+                size="md"
+                imageSize="thumbnail"
+              />
 
               {/* 昵称 + 角色 + 本人标记 + 加入时间 */}
               <div className="min-w-0 flex-1 space-y-1">

@@ -19,6 +19,10 @@ import { cn } from '@/lib/utils';
 import { ProfileView } from '@/components/profile/ProfileView';
 import type { ProfileEntry } from '@/components/profile/ProfileEntryList';
 import { CacheManagementPanel } from '@/components/profile/CacheManagementPanel';
+import { Avatar } from '@/components/common/Avatar';
+import { AvatarUploadSheet } from '@/components/profile/AvatarUploadSheet';
+import { AvatarViewerSheet } from '@/components/profile/AvatarViewerSheet';
+import { deleteAvatarBlob } from '@/lib/offline/storage';
 
 type Panel = 'profile' | 'security' | 'about' | 'cache' | null;
 
@@ -44,6 +48,8 @@ export function ProfilePage(): React.JSX.Element {
   const [currentPassword, setCurrentPassword] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('');
   const [isLoggingOut, setIsLoggingOut] = React.useState(false);
+  const [avatarSheetOpen, setAvatarSheetOpen] = React.useState(false);
+  const [avatarViewerOpen, setAvatarViewerOpen] = React.useState(false);
 
   /**
    * 用户资料以服务端为准：登录响应里的 `nickname` 可能已经被其他设备改过。
@@ -115,6 +121,28 @@ export function ProfilePage(): React.JSX.Element {
     }
   };
 
+  const handleAvatarUpdated = (updated: NonNullable<typeof user>): void => {
+    const oldVersion = user?.avatar?.version;
+    if (oldVersion && oldVersion !== updated.avatar?.version) {
+      void deleteAvatarBlob(user.id, 'own', user.id, oldVersion).catch(() => undefined);
+    }
+    setCurrentUser(updated);
+    queryClient.setQueryData(queryKeys.currentUser, updated);
+    void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+  };
+
+  const handleAvatarRemoved = (): void => {
+    if (!user) return;
+    const oldVersion = user.avatar?.version;
+    if (oldVersion) {
+      void deleteAvatarBlob(user.id, 'own', user.id, oldVersion).catch(() => undefined);
+    }
+    const updated = { ...user, avatar: null };
+    setCurrentUser(updated);
+    queryClient.setQueryData(queryKeys.currentUser, updated);
+    void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+  };
+
   const entries: ProfileEntry[] = [
     {
       key: 'profile',
@@ -168,11 +196,18 @@ export function ProfilePage(): React.JSX.Element {
   return (
     <>
       <ProfileView
-        user={user ? { nickname: user.nickname, username: user.username, createdAt: user.createdAt } : null}
+        user={user ? {
+          id: user.id,
+          nickname: user.nickname,
+          username: user.username,
+          avatar: user.avatar,
+          createdAt: user.createdAt,
+        } : null}
         entries={entries}
         invitationBadge={invitationCount > 0 ? invitationCount : null}
         isLoggingOut={isLoggingOut}
         onLogout={() => void handleLogout()}
+        onViewAvatar={() => setAvatarViewerOpen(true)}
       />
 
       <BottomSheet
@@ -186,6 +221,23 @@ export function ProfilePage(): React.JSX.Element {
         title="个人资料"
       >
         <div className={cn(SHEET_BODY_SCROLL_ALONE, 'space-y-4')}>
+          <div className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-card-subtle p-3">
+            <Avatar
+              viewerUserId={user?.id ?? null}
+              targetUserId={user?.id ?? ''}
+              avatar={user?.avatar ?? null}
+              name={user?.nickname ?? user?.username ?? '用户'}
+              size="lg"
+              imageSize="thumbnail"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-text-main">头像</p>
+              <p className="mt-1 text-[11px] text-text-tertiary">使用清晰的正方形图片，最大 2 MB</p>
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={() => setAvatarSheetOpen(true)}>
+              更换
+            </Button>
+          </div>
           <div className="space-y-1.5">
             <label htmlFor="profile-nickname" className="block text-xs font-medium text-text-muted">
               昵称
@@ -305,6 +357,26 @@ export function ProfilePage(): React.JSX.Element {
           </div>
         </div>
       </BottomSheet>
+
+      {user && (
+        <AvatarViewerSheet
+          open={avatarViewerOpen}
+          onOpenChange={setAvatarViewerOpen}
+          userId={user.id}
+          avatar={user.avatar}
+          name={user.nickname ?? user.username}
+        />
+      )}
+
+      {user && (
+        <AvatarUploadSheet
+          open={avatarSheetOpen}
+          onOpenChange={setAvatarSheetOpen}
+          currentAvatar={user.avatar}
+          onUpdated={handleAvatarUpdated}
+          onRemoved={handleAvatarRemoved}
+        />
+      )}
 
       <BottomSheet
         open={panel === 'cache'}

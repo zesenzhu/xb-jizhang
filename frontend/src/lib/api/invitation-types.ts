@@ -1,4 +1,5 @@
 import type { LedgerType } from './ledger-types';
+import type { UserAvatarDescriptor } from './auth-types';
 
 export type InvitationRole = 'EDITOR' | 'VIEWER';
 export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'REVOKED';
@@ -28,7 +29,7 @@ export interface InvitationInviterRef {
   id: string;
   username?: string;
   nickname: string | null;
-  avatar: string | null;
+  avatar: UserAvatarDescriptor | null;
 }
 
 export interface InvitationSummary {

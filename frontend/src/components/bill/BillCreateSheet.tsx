@@ -668,6 +668,7 @@ export function BillCreateSheet({
       <PayerPickerSheet
         open={payerPickerOpen}
         onOpenChange={setPayerPickerOpen}
+        ledgerId={ledgerId}
         members={members}
         selectedId={state.payerId}
         onSelect={(payerId) => dispatch({ kind: 'setPayer', payerId })}
