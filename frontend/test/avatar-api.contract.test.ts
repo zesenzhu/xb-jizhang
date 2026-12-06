@@ -8,6 +8,7 @@ import {
   getOwnUserAvatar,
   removeUserAvatar,
   uploadUserAvatarObject,
+  UserAvatarStorageError,
 } from '../src/lib/api/avatar-api';
 import { userClient } from '../src/lib/api/user-client';
 
@@ -165,6 +166,14 @@ void (async () => {
     assert.equal(requests[4]?.url, '/ledgers/ledger-1/members/user-2/avatar');
     assert.deepEqual(requests[4]?.params, { size: 'thumbnail', version: 'version-2' });
     assert.equal(requests[5]?.method, 'delete');
+
+    globalThis.XMLHttpRequest = originalXhr;
+    globalThis.fetch = async () => ({ ok: false, status: 403 }) as Response;
+    await assert.rejects(
+      uploadUserAvatarObject(session.uploadUrl, session.requiredHeaders, image),
+      (error: unknown) => error instanceof UserAvatarStorageError && error.status === 403,
+      '对象存储拒绝 PUT 时应返回可识别的上传错误',
+    );
     console.log('avatar api contract passed');
   } finally {
     userClient.defaults.adapter = originalAdapter;
