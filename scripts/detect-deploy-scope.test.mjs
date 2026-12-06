@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import test from 'node:test';
-import { getDeployScope } from './detect-deploy-scope.mjs';
+import { getDeployScope, getDeployScopeFromBaselines } from './detect-deploy-scope.mjs';
 
 const scriptPath = fileURLToPath(new URL('./detect-deploy-scope.mjs', import.meta.url));
 
@@ -61,6 +61,22 @@ test('给定只同步生产配置，当计算发布范围，则触发部署但�
     deployment: true,
     shouldDeploy: true,
   });
+});
+
+test('给定组件使用不同成功发布基线，当计算 Tag 变更范围，则只标记该组件尚未发布的变更', () => {
+  assert.deepEqual(
+    getDeployScopeFromBaselines({
+      backendPaths: ['backend/src/modules/auth/auth.service.test.ts'],
+      frontendPaths: ['frontend/src/components/profile/ProfilePage.tsx'],
+      deploymentPaths: ['.github/workflows/deploy.yml'],
+    }),
+    {
+      backend: true,
+      frontend: true,
+      deployment: true,
+      shouldDeploy: true,
+    },
+  );
 });
 
 test('给定 GitHub Actions 通过 stdin 执行变更检测，当脚本启动时，则输出范围并写入 GITHUB_OUTPUT', async () => {

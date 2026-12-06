@@ -18,6 +18,7 @@ on:
         default: false
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -79,26 +80,49 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: 查询各组件最近成功发布基线
+        id: baselines
+        if: github.ref_type == 'tag'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/resolve-deploy-baselines.mjs
+
       - name: 计算变更范围
         id: scope
         env:
           FORCE_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_all || false }}
           FORCE_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.sync_config || false }}
+          BACKEND_BASE_SHA: ${{ steps.baselines.outputs.backend }}
+          FRONTEND_BASE_SHA: ${{ steps.baselines.outputs.frontend }}
+          DEPLOYMENT_BASE_SHA: ${{ steps.baselines.outputs.deployment }}
         run: |
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-            previous_tag="$(git describe --tags --abbrev=0 "${GITHUB_SHA}^" 2>/dev/null || true)"
-            if [ -n "$previous_tag" ]; then
-              base_sha="$(git rev-list -n 1 "$previous_tag")"
-            else
-              base_sha="$(git hash-object -t tree /dev/null)"
-            fi
+            empty_tree="$(git hash-object -t tree /dev/null)"
+            backend_base="${BACKEND_BASE_SHA:-$empty_tree}"
+            frontend_base="${FRONTEND_BASE_SHA:-$empty_tree}"
+            deployment_base="${DEPLOYMENT_BASE_SHA:-$empty_tree}"
+            paths_json="$(node - "$backend_base" "$frontend_base" "$deployment_base" "$GITHUB_SHA" <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const [backendBase, frontendBase, deploymentBase, head] = process.argv.slice(2);
+          const pathsSince = (base) =>
+            execFileSync('git', ['diff', '--name-only', base, head], { encoding: 'utf8' })
+              .split(/\r?\n/)
+              .filter(Boolean);
+          process.stdout.write(JSON.stringify({
+            backendPaths: pathsSince(backendBase),
+            frontendPaths: pathsSince(frontendBase),
+            deploymentPaths: pathsSince(deploymentBase),
+          }));
+          NODE
+          )"
+            printf '%s\n' "$paths_json" | DEPLOY_BASELINE_MODE=true node scripts/detect-deploy-scope.mjs
           else
             base_sha="${{ github.event.before }}"
             if [ -z "$base_sha" ] || [ "$base_sha" = "0000000000000000000000000000000000000000" ]; then
               base_sha="$(git rev-parse "${GITHUB_SHA}^")"
             fi
+            git diff --name-only "$base_sha" "$GITHUB_SHA" | node scripts/detect-deploy-scope.mjs
           fi
-          git diff --name-only "$base_sha" "$GITHUB_SHA" | node scripts/detect-deploy-scope.mjs
 
   build-backend:
     needs: [verify, detect]
@@ -143,8 +167,8 @@ jobs:
           retention-days: 1
 
   deploy:
-    needs: [detect, build-backend, build-frontend]
-    if: always() && needs.detect.outputs.should_deploy == 'true' && (needs.build-backend.result == 'success' || needs.build-backend.result == 'skipped') && (needs.build-frontend.result == 'success' || needs.build-frontend.result == 'skipped')
+    needs: [verify, detect, build-backend, build-frontend]
+    if: always() && needs.verify.result == 'success' && needs.detect.outputs.should_deploy == 'true' && (needs.build-backend.result == 'success' || needs.build-backend.result == 'skipped') && (needs.build-frontend.result == 'success' || needs.build-frontend.result == 'skipped')
     runs-on: ubuntu-latest
     environment: production
     steps:
