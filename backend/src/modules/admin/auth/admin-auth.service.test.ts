@@ -7,6 +7,11 @@ import { AdminAuthService } from './admin-auth.service';
 
 describe('AdminAuthService', () => {
   const now = new Date('2026-10-30T08:00:00.000Z');
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   const adminUser = {
     id: 'admin-1',
     username: 'operator',
@@ -106,6 +111,7 @@ describe('AdminAuthService', () => {
   });
 
   it('给定有效刷新凭证，当管理员刷新，则撤销旧会话并轮换新凭证', async () => {
+    jest.useFakeTimers({ now });
     const dependencies = createDependencies();
     dependencies.prisma.adminRefreshSession.findUnique.mockResolvedValue({
       id: 'session-1',
