@@ -14,10 +14,10 @@ function run(headBranch, headSha, conclusion = 'success', event = 'push') {
   };
 }
 
-function jobs({ backend = false, frontend = false, deploy = false } = {}) {
+function jobs({ backend = false, frontend = false, deploy = false, ghcr = true } = {}) {
   return [
-    { name: 'build-backend', conclusion: backend ? 'success' : 'skipped' },
-    { name: 'build-frontend', conclusion: frontend ? 'success' : 'skipped' },
+    { name: ghcr ? 'build-backend-ghcr' : 'build-backend', conclusion: backend ? 'success' : 'skipped' },
+    { name: ghcr ? 'build-frontend-ghcr' : 'build-frontend', conclusion: frontend ? 'success' : 'skipped' },
     { name: 'deploy', conclusion: deploy ? 'success' : 'skipped' },
   ];
 }
@@ -68,5 +68,20 @@ test('给定最近 Tag 没有成功部署记录，当解析基线，则从空基
     backend: null,
     frontend: null,
     deployment: null,
+  });
+});
+
+test('给定只有旧版 SCP 部署成功，当首次切换 GHCR，则前后端都从空基线开始', () => {
+  const records = [
+    {
+      run: run('v1.0.20', 'legacy-release'),
+      jobs: jobs({ backend: true, frontend: true, deploy: true, ghcr: false }),
+    },
+  ];
+
+  assert.deepEqual(resolveDeployBaselines(records, currentSha, () => true), {
+    backend: null,
+    frontend: null,
+    deployment: 'legacy-release',
   });
 });

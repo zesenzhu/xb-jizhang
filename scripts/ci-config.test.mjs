@@ -48,8 +48,8 @@ test('给定部署包由 umask 077 创建，当执行 Docker SCP 上传时，则
   assert.match(workflow, /find deployment-bundle -type f -exec chmod 644/);
 });
 
-test('给定推送发布 Tag，当计算变更范围，则查询组件最近一次成功部署基线', () => {
-  assert.match(workflow, /if \[ "\$\{GITHUB_REF_TYPE:-\}" = "tag" \]; then/);
+test('给定发布应用镜像，当计算变更范围，则查询组件最近一次成功部署基线', () => {
+  assert.match(workflow, /node scripts\/detect-deploy-scope\.mjs < \/dev\/null/);
   assert.match(workflow, /actions:\s*read/);
   assert.match(workflow, /node scripts\/resolve-deploy-baselines\.mjs/);
   assert.match(workflow, /backendPaths: pathsSince\(backendBase\)/);
@@ -63,4 +63,17 @@ test('给定验证 Job 失败，当发布镜像时，则阻止部署 Job 运行'
 
 test('给定组件没有任何成功发布记录，当计算 Tag 变更范围，则以空树作为比较基准', () => {
   assert.match(workflow, /git hash-object -t tree \/dev\/null/);
+});
+
+test('给定前后端镜像需要更新，当构建发布时，则推送 GHCR 并只用 SCP 传配置和脚本', () => {
+  for (const app of ['backend', 'frontend']) {
+    const build = workflow.split(`  build-${app}:\n`)[1].split(/\n  [a-z-]+:/)[0];
+    assert.match(build, /packages: write/);
+    assert.match(build, /registry: ghcr\.io/);
+    assert.match(build, /push: true/);
+    assert.ok(build.includes(`context: ./${app}`));
+  }
+  assert.doesNotMatch(workflow, /docker save|upload-artifact|download-artifact|tar\.gz/);
+  assert.match(workflow, /envs: .*GHCR_OWNER,GHCR_USERNAME,GHCR_READ_TOKEN/);
+  assert.doesNotMatch(workflow, /printf 'GHCR_READ_TOKEN=/);
 });

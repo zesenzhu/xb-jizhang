@@ -31,9 +31,10 @@ export function resolveDeployBaselines(records, currentSha, isAncestor) {
 
     const successfulJobs = successfulJobNames(jobs);
     if (successfulJobs.has('deploy')) {
+      // 旧版构建任务只生成 SCP 压缩包，首次切换需要重新发布两端。
       baselines.deployment ??= run.head_sha;
-      baselines.backend ??= successfulJobs.has('build-backend') ? run.head_sha : null;
-      baselines.frontend ??= successfulJobs.has('build-frontend') ? run.head_sha : null;
+      baselines.backend ??= successfulJobs.has('build-backend-ghcr') ? run.head_sha : null;
+      baselines.frontend ??= successfulJobs.has('build-frontend-ghcr') ? run.head_sha : null;
     }
 
     if (baselines.backend && baselines.frontend && baselines.deployment) break;

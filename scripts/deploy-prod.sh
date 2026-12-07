@@ -82,18 +82,15 @@ validate_production_env() {
 validate_production_env "$PRODUCTION_ENV_FILE"
 
 if [ ! -f "$RELEASE_ENV_FILE" ] && { [ "$BACKEND_CHANGED" != "true" ] || [ "$FRONTEND_CHANGED" != "true" ]; }; then
-  echo "首次部署必须同时提供前后端镜像，且不能缺少 release.env" >&2
+  echo "首次部署必须同时提供前后端镜像" >&2
   exit 1
 fi
 
-if [ "$BACKEND_CHANGED" = "true" ] && [ ! -f "$ROOT_DIRECTORY/xiaobao-jizhang-backend.tar.gz" ]; then
-  echo "缺少待加载镜像：$ROOT_DIRECTORY/xiaobao-jizhang-backend.tar.gz" >&2
-  exit 1
-fi
-
-if [ "$FRONTEND_CHANGED" = "true" ] && [ ! -f "$ROOT_DIRECTORY/xiaobao-jizhang-frontend.tar.gz" ]; then
-  echo "缺少待加载镜像：$ROOT_DIRECTORY/xiaobao-jizhang-frontend.tar.gz" >&2
-  exit 1
+if [ "$BACKEND_CHANGED" = "true" ] || [ "$FRONTEND_CHANGED" = "true" ]; then
+  : "${GHCR_OWNER:?缺少 GHCR_OWNER}"
+  : "${GHCR_USERNAME:?缺少 GHCR_USERNAME}"
+  : "${GHCR_READ_TOKEN:?缺少 GHCR_READ_TOKEN}"
+  IMAGE_NAMESPACE="ghcr.io/$(printf '%s' "$GHCR_OWNER" | tr '[:upper:]' '[:lower:]')"
 fi
 
 read_release_value() {
@@ -102,48 +99,58 @@ read_release_value() {
 }
 
 if [ "$BACKEND_CHANGED" = "true" ]; then
-  BACKEND_IMAGE="xiaobao-jizhang-backend:${RELEASE_TAG}"
+  BACKEND_IMAGE="${IMAGE_NAMESPACE}/xiaobao-jizhang-backend:${RELEASE_TAG}"
 else
   BACKEND_IMAGE=$(read_release_value 'BACKEND_IMAGE')
   [ -n "$BACKEND_IMAGE" ] || { echo "release.env 缺少 BACKEND_IMAGE" >&2; exit 1; }
 fi
 
 if [ "$FRONTEND_CHANGED" = "true" ]; then
-  FRONTEND_IMAGE="xiaobao-jizhang-frontend:${RELEASE_TAG}"
+  FRONTEND_IMAGE="${IMAGE_NAMESPACE}/xiaobao-jizhang-frontend:${RELEASE_TAG}"
 else
   FRONTEND_IMAGE=$(read_release_value 'FRONTEND_IMAGE')
   [ -n "$FRONTEND_IMAGE" ] || { echo "release.env 缺少 FRONTEND_IMAGE" >&2; exit 1; }
 fi
 
-cat > "$RELEASE_ENV_FILE.tmp" <<EOF
+# 镜像拉取失败时保留现有发布版本。
+RELEASE_ENV_CANDIDATE=$(mktemp "${RELEASE_ENV_FILE}.XXXXXX")
+DOCKER_AUTH_DIRECTORY=
+cleanup() {
+  if [ -n "$DOCKER_AUTH_DIRECTORY" ]; then
+    rm -f "$DOCKER_AUTH_DIRECTORY/config.json"
+    rmdir "$DOCKER_AUTH_DIRECTORY"
+  fi
+  rm -f "$RELEASE_ENV_CANDIDATE"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+cat > "$RELEASE_ENV_CANDIDATE" <<EOF
 BACKEND_IMAGE=$BACKEND_IMAGE
 FRONTEND_IMAGE=$FRONTEND_IMAGE
 EOF
-mv "$RELEASE_ENV_FILE.tmp" "$RELEASE_ENV_FILE"
 
 compose() {
   docker compose \
     --env-file "$PRODUCTION_ENV_FILE" \
-    --env-file "$RELEASE_ENV_FILE" \
+    --env-file "$RELEASE_ENV_CANDIDATE" \
     -f "$COMPOSE_FILE" "$@"
 }
 
-load_image() {
-  image_archive=$1
-  [ -f "$ROOT_DIRECTORY/$image_archive" ] || {
-    echo "缺少待加载镜像：$ROOT_DIRECTORY/$image_archive" >&2
-    exit 1
-  }
-  docker load -i "$ROOT_DIRECTORY/$image_archive"
-  rm -f "$ROOT_DIRECTORY/$image_archive"
-}
-
-if [ "$BACKEND_CHANGED" = "true" ]; then
-  load_image 'xiaobao-jizhang-backend.tar.gz'
-fi
-
-if [ "$FRONTEND_CHANGED" = "true" ]; then
-  load_image 'xiaobao-jizhang-frontend.tar.gz'
+if [ "$BACKEND_CHANGED" = "true" ] || [ "$FRONTEND_CHANGED" = "true" ]; then
+  DOCKER_AUTH_DIRECTORY=$(mktemp -d)
+  # 显式使用临时配置中的认证条目，避免 Docker 选用服务器的默认凭据存储。
+  printf '%s\n' '{"auths":{"ghcr.io":{}}}' > "$DOCKER_AUTH_DIRECTORY/config.json"
+  (
+    export DOCKER_CONFIG="$DOCKER_AUTH_DIRECTORY"
+    printf '%s\n' "$GHCR_READ_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+    if [ "$BACKEND_CHANGED" = "true" ]; then
+      docker pull "$BACKEND_IMAGE"
+    fi
+    if [ "$FRONTEND_CHANGED" = "true" ]; then
+      docker pull "$FRONTEND_IMAGE"
+    fi
+  )
 fi
 
 compose config >/dev/null
@@ -163,23 +170,21 @@ if [ "$BACKEND_CHANGED" = "true" ]; then
   if [ ! -f "$BACKUP_SCRIPT" ]; then
     BACKUP_SCRIPT="$ROOT_DIRECTORY/scripts/backup-prod.sh"
   fi
-  sh "$BACKUP_SCRIPT"
+  PRODUCTION_ENV_FILE="$PRODUCTION_ENV_FILE" RELEASE_ENV_FILE="$RELEASE_ENV_CANDIDATE" \
+    COMPOSE_FILE="$COMPOSE_FILE" sh "$BACKUP_SCRIPT"
 fi
 
-# 迁移每次部署都执行，不能挂在 BACKEND_CHANGED 下：
-# 变更检测基线是单次提交的 diff，只改 scripts/ 或 .github/ 的发布同样会带上
-# 新的后端镜像与 Prisma schema，被跳过就会让线上数据库停在旧结构。
-# prisma migrate deploy 对已应用的迁移是幂等的，重复执行只做一次查询。
+# 每次部署都核对待执行迁移。Prisma 会跳过已应用的迁移。
 compose run --rm --no-deps backend ./node_modules/.bin/prisma migrate deploy
 
 if [ "$DEPLOYMENT_CHANGED" = "true" ] || [ "$CONFIG_CHANGED" = "true" ]; then
-  compose up -d --no-build backend frontend
+  compose up -d --no-build --pull never backend frontend
 else
   if [ "$BACKEND_CHANGED" = "true" ]; then
-    compose up -d --no-build backend
+    compose up -d --no-build --pull never backend
   fi
   if [ "$FRONTEND_CHANGED" = "true" ]; then
-    compose up -d --no-build frontend
+    compose up -d --no-build --pull never frontend
   fi
 fi
 
@@ -199,5 +204,6 @@ wait_for_health() {
 
 wait_for_health "http://127.0.0.1:${BACKEND_PORT:-8091}/api/health"
 wait_for_health "http://127.0.0.1:${FRONTEND_PORT:-8090}/"
+mv -f "$RELEASE_ENV_CANDIDATE" "$RELEASE_ENV_FILE"
 docker image prune -f
 echo "发布完成：$RELEASE_TAG"

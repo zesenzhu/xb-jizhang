@@ -15,6 +15,7 @@ async function createFakeDeployment({
   releaseEnv,
   changed,
   scriptAtRoot = false,
+  failPull = false,
 }) {
   const directory = await mkdtemp(join(tmpdir(), 'xiaobao-jizhang-deploy-'));
   const scriptsDirectory = join(directory, 'scripts');
@@ -58,16 +59,9 @@ async function createFakeDeployment({
   if (releaseEnv !== undefined) {
     await writeFile(join(directory, 'release.env'), releaseEnv);
   }
-  if (changed.backend) {
-    await writeFile(join(directory, 'xiaobao-jizhang-backend.tar.gz'), 'backend-image');
-  }
-  if (changed.frontend) {
-    await writeFile(join(directory, 'xiaobao-jizhang-frontend.tar.gz'), 'frontend-image');
-  }
-
   await writeFile(
     fakeDocker,
-    '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$FAKE_DOCKER_LOG"\nexit 0\n',
+    '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$FAKE_DOCKER_LOG"\n[ "$1" != pull ] || [ "$FAIL_PULL" != true ]\n',
   );
   await writeFile(fakeCurl, '#!/bin/sh\nexit 0\n');
   await chmod(fakeDocker, 0o755);
@@ -79,6 +73,10 @@ async function createFakeDeployment({
     FAKE_DOCKER_LOG: fakeDockerLog,
     BACKUP_MARKER: join(directory, 'backup.marker'),
     RELEASE_TAG: 'new-release',
+    GHCR_OWNER: 'TestOwner',
+    GHCR_USERNAME: 'deploy-user',
+    GHCR_READ_TOKEN: 'test-read-token',
+    FAIL_PULL: String(failPull),
     BACKEND_CHANGED: String(changed.backend),
     FRONTEND_CHANGED: String(changed.frontend),
     DEPLOYMENT_CHANGED: 'false',
@@ -125,17 +123,20 @@ test('给定只发布前端，当更新版本文件，则保留未变更的后�
 
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.updatedReleaseEnv, /^BACKEND_IMAGE=xiaobao-jizhang-backend:old-backend$/m);
-  assert.match(result.updatedReleaseEnv, /^FRONTEND_IMAGE=xiaobao-jizhang-frontend:new-release$/m);
+  assert.match(result.dockerLog, /^login ghcr\.io --username deploy-user --password-stdin$/m);
+  assert.match(result.dockerLog, /^pull ghcr\.io\/testowner\/xiaobao-jizhang-frontend:new-release$/m);
+  assert.doesNotMatch(result.dockerLog, /^pull .*backend/m);
+  assert.match(result.updatedReleaseEnv, /^FRONTEND_IMAGE=ghcr\.io\/testowner\/xiaobao-jizhang-frontend:new-release$/m);
 });
 
-test('给定首次只提供一个镜像，当开始部署，则在加载镜像前失败', async () => {
+test('给定首次只提供一个镜像，当开始部署，则在拉取镜像前失败', async () => {
   const result = await createFakeDeployment({
     changed: { backend: true, frontend: false },
   });
 
   assert.notEqual(result.code, 0);
   assert.match(result.stderr, /首次部署必须同时提供前后端镜像/);
-  assert.doesNotMatch(result.dockerLog, /load/);
+  assert.equal(result.dockerLog, '');
 });
 
 test('给定新的生产配置，当部署配置时，则校验后自动替换服务器配置', async () => {
@@ -162,7 +163,7 @@ test('给定新的生产配置，当部署配置时，则校验后自动替换�
   assert.match(result.updatedProductionEnv, /DB_PASSWORD=new-password/);
   assert.match(result.updatedProductionEnv, /CORS_ORIGINS=https:\/\/new\.example\.com/);
   assert.equal(result.remainingProductionEnvCandidate, null);
-  assert.match(result.dockerLog, /up -d --no-build backend frontend/);
+  assert.match(result.dockerLog, /up -d --no-build --pull never backend frontend/);
 });
 
 test('给定新的生产配置缺少管理员密钥，当部署时，则拒绝替换旧配置', async () => {
@@ -283,7 +284,7 @@ test('给定部署脚本直接位于部署目录，当执行发布时，则使�
   });
 
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.updatedReleaseEnv, /BACKEND_IMAGE=xiaobao-jizhang-backend:new-release/);
+  assert.match(result.updatedReleaseEnv, /BACKEND_IMAGE=ghcr\.io\/testowner\/xiaobao-jizhang-backend:new-release/);
   assert.equal(result.remainingProductionEnvCandidate, null);
   assert.match(result.dockerLog, /up -d --wait --wait-timeout 120 postgres redis/);
 });
@@ -319,4 +320,28 @@ test('给定只发布前端，当执行发布，则仍然应用幂等的数据�
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.dockerLog, /run --rm --no-deps backend \.\/node_modules\/\.bin\/prisma migrate deploy/);
   assert.doesNotMatch(result.dockerLog, /backup/, '无后端变更时不应额外创建备份');
+});
+
+test('给定首次切换 GHCR，当两端都需要更新，则拉取并记录两个仓库镜像', async () => {
+  const result = await createFakeDeployment({ changed: { backend: true, frontend: true } });
+
+  assert.equal(result.code, 0, result.stderr);
+  for (const app of ['backend', 'frontend']) {
+    const image = `ghcr.io/testowner/xiaobao-jizhang-${app}:new-release`;
+    assert.ok(result.dockerLog.split('\n').includes(`pull ${image}`));
+    assert.ok(result.updatedReleaseEnv.split('\n').includes(`${app.toUpperCase()}_IMAGE=${image}`));
+  }
+});
+
+test('给定 GHCR 拉取失败，当部署时，则保留线上镜像记录并在操作数据库前退出', async () => {
+  const releaseEnv = 'BACKEND_IMAGE=old-backend\nFRONTEND_IMAGE=old-frontend\n';
+  const result = await createFakeDeployment({
+    releaseEnv,
+    failPull: true,
+    changed: { backend: true, frontend: true },
+  });
+
+  assert.notEqual(result.code, 0);
+  assert.equal(result.updatedReleaseEnv, releaseEnv);
+  assert.doesNotMatch(result.dockerLog, /compose|backup|prisma/);
 });
