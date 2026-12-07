@@ -308,7 +308,7 @@ model CategoryIconAsset {
   originalName      String?                  @map("original_name")
   declaredMimeType  String                   @map("declared_mime_type")
   declaredSizeBytes Int                      @map("declared_size_bytes")
-  mimeType          String?
+  mimeType          String?                  @map("mime_type")
   sizeBytes         Int?                     @map("size_bytes")
   width             Int?
   height            Int?
@@ -426,7 +426,7 @@ model UserAvatarAsset {
   originalName           String?               @map("original_name")
   declaredMimeType       String                @map("declared_mime_type")
   declaredSizeBytes      Int                   @map("declared_size_bytes")
-  mimeType               String?
+  mimeType               String?               @map("mime_type")
   sizeBytes              Int?                  @map("size_bytes")
   thumbnailSizeBytes     Int?                  @map("thumbnail_size_bytes")
   width                  Int?

@@ -4,8 +4,9 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 interface ExceptionResponseBody {
   code?: number;
@@ -34,12 +35,21 @@ function getErrorCode(status: number): number {
 
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(ApiExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost): void {
-    const response = host.switchToHttp().getResponse<Response>();
+    const http = host.switchToHttp();
+    const response = http.getResponse<Response>();
+    const request = http.getRequest<Request>();
     const isHttpException = exception instanceof HttpException;
     const status = isHttpException
       ? exception.getStatus()
       : HttpStatus.INTERNAL_SERVER_ERROR;
+
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      this.logServerError(exception, request);
+    }
+
     const rawBody = isHttpException ? exception.getResponse() : null;
     const body: ExceptionResponseBody = isRecord(rawBody) ? rawBody : {};
     const messageValue = body.message;
@@ -56,5 +66,25 @@ export class ApiExceptionFilter implements ExceptionFilter {
       message,
       data,
     });
+  }
+
+  /** 仅记录错误类型、错误码和路由；不写入异常消息或请求内容，避免日志泄露凭证与用户数据。 */
+  private logServerError(exception: unknown, request: Request): void {
+    const candidate =
+      typeof exception === 'object' && exception !== null
+        ? (exception as { name?: unknown; code?: unknown; stack?: unknown })
+        : undefined;
+    const name = typeof candidate?.name === 'string' ? candidate.name : 'UnknownError';
+    const code =
+      typeof candidate?.code === 'string' || typeof candidate?.code === 'number'
+        ? ` code=${candidate.code}`
+        : '';
+    const route = request.path || request.url || 'unknown route';
+    const trace =
+      typeof candidate?.stack === 'string'
+        ? candidate.stack.split('\n').slice(1).join('\n')
+        : undefined;
+
+    this.logger.error(`服务器异常 ${request.method ?? 'UNKNOWN'} ${route}: ${name}${code}`, trace);
   }
 }
