@@ -171,6 +171,24 @@ export async function deleteAiSession(userId: string, sessionId: string): Promis
 /**
  * 清空当前用户的全部会话与消息；配置和同意记录不受影响。
  */
+/**
+ * 删除从 minSeq（含）开始的会话消息。
+ * 编辑用户消息或重新生成时，用它清掉将被替换的后续消息，避免旧回复残留在 IndexedDB。
+ */
+export async function deleteAiMessagesFrom(
+  userId: string,
+  sessionId: string,
+  minSeq: number,
+): Promise<void> {
+  const database = await getLocalDatabase();
+  const transaction = database.transaction('ai-messages', 'readwrite');
+  const messages = await transaction.store.index('by-user-session').getAll([userId, sessionId]);
+  for (const message of messages) {
+    if (message.seq >= minSeq) transaction.store.delete(message.key);
+  }
+  await transaction.done;
+}
+
 export async function clearAiHistory(userId: string): Promise<void> {
   const database = await getLocalDatabase();
   const sessions = await listAiSessions(userId);

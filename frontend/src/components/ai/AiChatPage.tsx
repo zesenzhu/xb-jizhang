@@ -2,11 +2,14 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowDown, History as HistoryIcon, Loader2, Plus, RotateCcw } from 'lucide-react';
+import { ArrowDown, History as HistoryIcon, Loader2, Plus } from 'lucide-react';
 import { AiComposer } from '@/components/ai/AiComposer';
 import { AiConsentSheet } from '@/components/ai/AiConsentSheet';
 import { AiHistorySheet } from '@/components/ai/AiHistorySheet';
-import { MarkdownMessage } from '@/components/ai/MarkdownMessage';
+import { AiEditMessageSheet } from '@/components/ai/AiEditMessageSheet';
+import { AiMessageActionSheet } from '@/components/ai/AiMessageActionSheet';
+import { AiMessageBubble } from '@/components/ai/AiMessageBubble';
+import { AiTextSelectionSheet } from '@/components/ai/AiTextSelectionSheet';
 import { Button } from '@/components/ui/button';
 import { ApiRequestError } from '@/lib/api/errors';
 import { AiStreamError, isAiAbortError, streamAiChat } from '@/lib/api/ai-api';
@@ -29,6 +32,7 @@ import { buildSessionTitle } from '@/lib/ai/session-title';
 import {
   clearAiHistory,
   createAiSession,
+  deleteAiMessagesFrom,
   deleteAiSession,
   getAiSettings,
   listAiMessages,
@@ -49,37 +53,20 @@ import { useOfflineStore } from '@/store/offlineStore';
 import { useVisualViewport } from '@/lib/viewport/use-visual-viewport';
 import { useUserAuthStore } from '@/store/userAuthStore';
 import { notifyUserSessionExpired } from '@/lib/api/user-client';
+import { copyText } from '@/lib/clipboard';
+import type { ChatMessage } from '@/lib/ai/chat-message';
 import { cn } from '@/lib/utils';
 
 /**
  * 对话页渲染用的消息结构。
  * 与 IndexedDB 记录的区别是只保留界面需要的字段，status 决定“正在生成/已停止/失败”的展示。
  */
-interface ChatMessage {
-  id: string;
-  role: AiChatRole;
-  content: string;
-  status: AiMessageStatus;
-  model: string | null;
-  createdAt: string;
-  /** 失败原因随消息展示和持久化；成功/停止/中断时为 null。 */
-  error: { title: string; message: string; kind: string } | null;
-}
-
 // 空状态建议问题：只填入输入框，不自动发送，也不暗示本期能读取账本。
 const SUGGESTIONS: readonly string[] = [
   '帮我写一条记账备注',
   '解释一下复式记账',
   '给我一个每月存钱的小计划',
 ];
-
-// 非完成状态的文案；complete 不显示标记，避免每条正常回复都带状态。
-const STATUS_LABEL: Partial<Record<AiMessageStatus, string>> = {
-  streaming: '生成中',
-  stopped: '已停止',
-  interrupted: '生成中断',
-  failed: '生成失败',
-};
 
 /**
  * 把本地消息记录转成界面消息。
@@ -105,20 +92,6 @@ function toChatMessage(record: AiMessageRecord): ChatMessage {
   };
 }
 
-/**
- * 格式化消息时间；非法时间返回空串，避免渲染 Invalid Date。
- */
-function formatTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-}
-
-/**
- * AI 助手对话页。
- * 负责访问守卫、配置与历史加载、SSE 生成、停止/重试、新建会话、隐私同意门槛和本地持久化；
- * 会话与消息只存在本机，不进入服务端查询缓存。
- */
 export function AiChatPage(): React.JSX.Element {
   const router = useRouter();
   const userId = useUserAuthStore((state) => state.currentUser?.id ?? null);
@@ -147,6 +120,10 @@ export function AiChatPage(): React.JSX.Element {
   const [consentBusy, setConsentBusy] = React.useState(false);
   const [storageFailed, setStorageFailed] = React.useState(false);
   const [showScrollDown, setShowScrollDown] = React.useState(false);
+  // 消息操作：操作面板、选择文本面板、修改面板各自独立，关闭时清空目标。
+  const [actionTarget, setActionTarget] = React.useState<ChatMessage | null>(null);
+  const [selectionTarget, setSelectionTarget] = React.useState<ChatMessage | null>(null);
+  const [editTarget, setEditTarget] = React.useState<ChatMessage | null>(null);
 
   // refs 用于跨异步回调读取最新值：流式回调、持久化定时器和卸载中止都不应依赖闭包快照。
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
@@ -594,6 +571,83 @@ export function AiChatPage(): React.JSX.Element {
   };
 
 /**
+ * 修改用户消息并从该位置重新生成。
+ *
+ * 会删除这条消息之后的全部对话（用户已确认），再以新文本作为最后一条 user 消息请求模型。
+ * 只删除本地后续消息，不删除会话本身。
+ */
+  const handleEditMessage = async (text: string): Promise<void> => {
+    const target = editTarget;
+    const sessionRecord = sessionRef.current;
+    if (!target || !sessionRecord || !userId || streaming) return;
+
+    const current = messagesRef.current;
+    const index = current.findIndex((message) => message.id === target.id);
+    if (index < 0) return;
+
+    const laterCount = current.length - index - 1;
+    if (laterCount > 0 && !window.confirm('修改并重新发送会删除这条消息之后的对话，确定吗？')) {
+      return;
+    }
+
+    const updated: ChatMessage = {
+      ...current[index]!,
+      content: text,
+      status: 'complete',
+      error: null,
+    };
+    const context = [...current.slice(0, index), updated];
+
+    try {
+      // 旧用户消息和新回复都会重新写入，先清掉从该位置开始的旧记录。
+      await deleteAiMessagesFrom(userId, sessionRecord.sessionId, index + 1);
+    } catch {
+      setStorageFailed(true);
+    }
+
+    setEditTarget(null);
+    setError(null);
+    setMessages(context);
+    await runGeneration(context, sessionRecord);
+  };
+
+/**
+ * 重新生成某条助手回答。
+ *
+ * 删除该回答及其后的全部对话（用户已确认），以回答之前的上下文重新请求；
+ * 最后一个 user 消息必须存在，否则不发起请求。
+ */
+  const handleRegenerate = async (target: ChatMessage): Promise<void> => {
+    const sessionRecord = sessionRef.current;
+    if (!target || !sessionRecord || !userId || streaming) return;
+
+    const current = messagesRef.current;
+    const index = current.findIndex((message) => message.id === target.id);
+    if (index < 0) return;
+
+    const laterCount = current.length - index - 1;
+    if (laterCount > 0 && !window.confirm('重新生成会删除该回答之后的对话，确定吗？')) return;
+
+    const context = current.slice(0, index);
+    if (context.length === 0 || context[context.length - 1]?.role !== 'user') return;
+
+    try {
+      await deleteAiMessagesFrom(userId, sessionRecord.sessionId, index + 1);
+    } catch {
+      setStorageFailed(true);
+    }
+
+    setError(null);
+    setMessages(context);
+    await runGeneration(context, sessionRecord);
+  };
+
+/** 长按/右键打开操作面板后的复制动作；不改变会话内容。 */
+  const handleActionCopy = async (): Promise<void> => {
+    if (actionTarget) await copyText(actionTarget.content);
+  };
+
+/**
  * 保存隐私同意并刷新摘要。
  * 同意记录按 userId + 说明版本保存，广播给其他标签页；保存失败时保持未同意状态。
  */
@@ -762,70 +816,16 @@ export function AiChatPage(): React.JSX.Element {
             )}
           </div>
         ) : (
-          messages.map((message) => {
-            const isUser = message.role === 'user';
-            const isLast = message.id === messages[messages.length - 1]?.id;
-            const statusLabel = STATUS_LABEL[message.status];
-            return (
-              <div key={message.id} className={cn('flex', isUser ? 'justify-end' : 'justify-start')}>
-                <div
-                  className={cn(
-                    'max-w-[88%] rounded-2xl px-3.5 py-2.5',
-                    isUser
-                      ? 'rounded-br-md bg-primary text-sm text-white'
-                      : 'rounded-bl-md border border-app-border bg-app-card text-text-main',
-                  )}
-                >
-                  {isUser ? (
-                    <p className="whitespace-pre-wrap break-words">{message.content}</p>
-                  ) : (
-                    <>
-                      {message.content.length > 0 ? (
-                        <MarkdownMessage content={message.content} />
-                      ) : message.status === 'streaming' ? (
-                        <p className="flex items-center gap-1.5 text-sm text-text-muted">
-                          <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-                          正在生成…
-                        </p>
-                      ) : (
-                        <p className="text-sm text-text-muted">
-                          {message.status === 'failed'
-                            ? '本次没有生成内容'
-                            : message.status === 'stopped'
-                              ? '已停止生成'
-                              : '生成中断，未收到内容'}
-                        </p>
-                      )}
-                      {message.error && (
-                        <p className="mt-1.5 text-xs text-rose-600">
-                          {message.error.title}：{message.error.message}
-                        </p>
-                      )}
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-text-tertiary">
-                        {message.model && <span className="truncate">{message.model}</span>}
-                        {statusLabel && (
-                          <span className={message.status === 'failed' ? 'text-rose-600' : undefined}>
-                            {statusLabel}
-                          </span>
-                        )}
-                        <span>{formatTime(message.createdAt)}</span>
-                        {isLast && !streaming && message.status !== 'complete' && (
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-1 font-medium text-primary"
-                            onClick={handleRetry}
-                          >
-                            <RotateCcw size={11} aria-hidden="true" />
-                            重试
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })
+          messages.map((message) => (
+            <AiMessageBubble
+              key={message.id}
+              message={message}
+              isLast={message.id === messages[messages.length - 1]?.id}
+              streaming={streaming}
+              onOpenActions={setActionTarget}
+              onRetry={handleRetry}
+            />
+          ))
         )}
       </div>
 
@@ -890,6 +890,38 @@ export function AiChatPage(): React.JSX.Element {
         onDelete={handleDeleteSession}
         onClearAll={handleClearHistory}
       />
+
+      <AiMessageActionSheet
+        open={actionTarget !== null}
+        role={actionTarget?.role ?? 'user'}
+        streaming={streaming}
+        onClose={() => setActionTarget(null)}
+        onCopy={() => void handleActionCopy()}
+        onSelectText={() => {
+          if (actionTarget) setSelectionTarget(actionTarget);
+        }}
+        onEdit={() => {
+          if (actionTarget) setEditTarget(actionTarget);
+        }}
+        onRegenerate={() => {
+          if (actionTarget) void handleRegenerate(actionTarget);
+        }}
+      />
+      <AiTextSelectionSheet
+        open={selectionTarget !== null}
+        text={selectionTarget?.content ?? ''}
+        onClose={() => setSelectionTarget(null)}
+      />
+      {editTarget && (
+        <AiEditMessageSheet
+          key={editTarget.id}
+          open
+          initialText={editTarget.content}
+          busy={streaming}
+          onClose={() => setEditTarget(null)}
+          onSubmit={(text) => void handleEditMessage(text)}
+        />
+      )}
     </div>
   );
 }

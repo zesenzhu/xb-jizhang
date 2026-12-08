@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MarkdownMessage } from '../src/components/ai/MarkdownMessage';
+import { AiMessageBubble } from '../src/components/ai/AiMessageBubble';
 
 // 标题、粗体、列表和代码块按结构渲染。
 const markup = renderToStaticMarkup(
@@ -67,5 +68,46 @@ const autolinkMarkup = renderToStaticMarkup(
   React.createElement(MarkdownMessage, { content: '参考 https://example.com/a' }),
 );
 assert.match(autolinkMarkup, /href="https:\/\/example\.com\/a"/);
+
+// 助手气泡底部常驻复制按钮；用户气泡只通过长按/右键操作，不渲染复制按钮。
+const assistantMarkup = renderToStaticMarkup(
+  React.createElement(AiMessageBubble, {
+    message: {
+      id: 'm-1',
+      role: 'assistant',
+      content: '你好',
+      status: 'complete',
+      model: 'deepseek-chat',
+      createdAt: '2026-12-08T10:00:00.000Z',
+      error: null,
+    },
+    isLast: true,
+    streaming: false,
+    onOpenActions: () => undefined,
+    onRetry: () => undefined,
+  }),
+);
+assert.match(assistantMarkup, /aria-label="复制回答"/);
+assert.match(assistantMarkup, /助手消息，长按打开操作/);
+
+const userMarkup = renderToStaticMarkup(
+  React.createElement(AiMessageBubble, {
+    message: {
+      id: 'm-2',
+      role: 'user',
+      content: '你好',
+      status: 'complete',
+      model: null,
+      createdAt: '2026-12-08T10:00:00.000Z',
+      error: null,
+    },
+    isLast: true,
+    streaming: false,
+    onOpenActions: () => undefined,
+    onRetry: () => undefined,
+  }),
+);
+assert.match(userMarkup, /我的消息，长按打开操作/);
+assert.ok(!userMarkup.includes('aria-label="复制回答"'));
 
 console.log('ai markdown component passed');
