@@ -36,7 +36,7 @@ description: Use when the user requests a commit after a completed change or the
    git diff --cached --stat
    ```
 
-6. 使用 `commit-convention` 生成中文 Conventional Commit，正文列出实际文件、关键变化和验证结果。
+6. 使用 `commit-convention` 生成中文 Conventional Commit：标题说明做了什么，正文说明背景、行为变化与影响、兼容与风险、验证结果；不要只列文件或复述 diff。
 
 ## 必须停止提交的情况
 
@@ -60,6 +60,7 @@ description: Use when the user requests a commit after a completed change or the
 提交后执行 `git status --short --branch` 和 `git log -1 --oneline --decorate`，向用户报告：
 
 - commit hash 和提交标题；
-- 实际提交的文件和主要变化；
-- 执行过的验证命令及结果；
+- 这次改动的背景、主要行为变化和影响范围（与提交正文一致）；
+- 实际提交的文件范围和验证命令、结果；
+- 兼容性、迁移或回滚注意事项；
 - 是否存在未提交改动、未执行检查或未推送状态。
