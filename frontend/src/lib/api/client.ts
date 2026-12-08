@@ -16,6 +16,11 @@ export interface ApiClientOptions {
   refreshPath: string;
   skipRefreshPaths?: string[];
   onRefreshFailure: () => void;
+  /**
+   * 自定义刷新实现。提供时与 Axios、SSE 共用同一个单飞 promise，
+   * 避免并发刷新触发 refresh token 轮换竞争。
+   */
+  refresh?: () => Promise<void>;
 }
 
 export function shouldSkipAuthRefresh(
@@ -91,9 +96,14 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
 
       requestConfig._authRetry = true;
       try {
-        await refreshQueue.run(async () => {
-          await refreshClient.post(options.refreshPath);
-        });
+        if (options.refresh) {
+          // 即使调用方传入的是自定义刷新，也要经过队列，保证同一客户端只刷新一次。
+          await refreshQueue.run(options.refresh);
+        } else {
+          await refreshQueue.run(async () => {
+            await refreshClient.post(options.refreshPath);
+          });
+        }
         return client.request(requestConfig as AxiosRequestConfig);
       } catch (refreshError) {
         notifyAuthFailure();

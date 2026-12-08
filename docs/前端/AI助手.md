@@ -111,7 +111,7 @@ related:
 | 获取模型 | `POST /api/ai/models` | 请求体 `{ baseUrl, apiKey }`；响应 `data: { baseUrl, models: string[] }`，`baseUrl` 为服务端归一化地址；Key 只走请求体 |
 | 测试连接 | `POST /api/ai/test` | 请求体 `{ baseUrl, apiKey, model }`；响应 `data: { ok, baseUrl, model, checkedBy: 'models' \| 'chat' }` |
 | 对话 | `POST /api/ai/chat`（SSE） | 请求体 `{ baseUrl, apiKey, model, messages }`；`messages` 只允许 `user`/`assistant`，1–40 条，最后一条必须是 `user`；固定系统提示词由后端注入 |
-| 刷新会话 | `POST /auth/refresh` | 仅本服务登录态 401（`40101`）时复用一次，失败跳登录 |
+| 刷新会话 | `POST /auth/refresh` | 仅本服务登录态 401（`40101`）时单飞刷新一次，失败提示重新登录 |
 
 SSE 事件（`text/event-stream`）：
 
@@ -182,7 +182,7 @@ SSE 事件（`text/event-stream`）：
 | `40071`/`40072`/`40073` | 地址无效/仅支持 HTTPS/无法解析 | 修改地址 |
 | `40001` | 请求内容未通过服务端校验 | 检查输入或新建对话后重试 |
 | `40074` | 对话消息不符合约定 | 新建对话或删减输入 |
-| `40101` | 登录状态失效 | 刷新一次失败后跳登录 |
+| `40101` | 登录状态失效（access 被拒且 refresh 失败） | 重新登录；失败原因保留在消息气泡中 |
 | `41301` | 请求体过大 | 删减上下文 |
 | `42901`/`42902` | 请求过于频繁或额度不足（含等待秒数） | 稍后重试，不自动重试 |
 | `50201` | API Key 无效或无权限 | 去设置更换 Key |
@@ -196,6 +196,8 @@ SSE 事件（`text/event-stream`）：
 流开始前的错误使用 JSON 错误外壳；流开始后的错误通过 `error` 事件返回，HTTP 状态仍为 200，前端必须按事件内容判断。
 
 失败或停止后可能留下空内容的助手消息；重新发送/重试前会先过滤这些占位消息，不能把空 `messages[].content` 发给后端。
+
+`40101` 表示 access token 失效且 refresh 也失败：可能是 refresh token 过期、会话被撤销（改密码、其他设备退出）或并发刷新竞争。Axios 与 SSE 已共用单飞刷新；仍失败时提示重新登录，失败原因随消息持久化，重试或刷新页面后仍能看到。
 
 ### 3.3 Markdown 与安全
 

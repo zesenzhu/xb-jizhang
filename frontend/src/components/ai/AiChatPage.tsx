@@ -48,6 +48,7 @@ import { useAiStore } from '@/store/aiStore';
 import { useOfflineStore } from '@/store/offlineStore';
 import { useVisualViewport } from '@/lib/viewport/use-visual-viewport';
 import { useUserAuthStore } from '@/store/userAuthStore';
+import { notifyUserSessionExpired } from '@/lib/api/user-client';
 import { cn } from '@/lib/utils';
 
 /**
@@ -61,6 +62,8 @@ interface ChatMessage {
   status: AiMessageStatus;
   model: string | null;
   createdAt: string;
+  /** 失败原因随消息展示和持久化；成功/停止/中断时为 null。 */
+  error: { title: string; message: string; kind: string } | null;
 }
 
 // 空状态建议问题：只填入输入框，不自动发送，也不暗示本期能读取账本。
@@ -91,6 +94,14 @@ function toChatMessage(record: AiMessageRecord): ChatMessage {
     status: record.status === 'streaming' ? 'interrupted' : record.status,
     model: record.model,
     createdAt: record.createdAt,
+    error:
+      record.errorMessage && record.errorMessage.length > 0
+        ? {
+            title: record.errorTitle ?? '生成失败',
+            message: record.errorMessage,
+            kind: record.errorKind ?? 'unknown',
+          }
+        : null,
   };
 }
 
@@ -240,6 +251,9 @@ export function AiChatPage(): React.JSX.Element {
             status: message.status,
             model: message.model,
             createdAt: message.createdAt,
+            errorTitle: message.error?.title ?? null,
+            errorMessage: message.error?.message ?? null,
+            errorKind: message.error?.kind ?? null,
           };
           await saveAiMessage(record);
         }
@@ -306,6 +320,7 @@ export function AiChatPage(): React.JSX.Element {
         status: 'streaming',
         model: currentSettings.model,
         createdAt: new Date().toISOString(),
+        error: null,
       };
       const baseMessages = [...context, assistant];
       setMessages(baseMessages);
@@ -388,6 +403,10 @@ export function AiChatPage(): React.JSX.Element {
         }
         // done 但没有任何内容属于空响应，必须按失败展示，不能停在“生成中”。
         const emptyDone = done && content.trim().length === 0;
+        if (emptyDone) {
+          errorDisplay = mapAiError({ code: 50207 });
+          setError(errorDisplay);
+        }
         const status: AiMessageStatus = done && !emptyDone
           ? 'complete'
           : errorDisplay || emptyDone
@@ -397,12 +416,23 @@ export function AiChatPage(): React.JSX.Element {
               : 'interrupted';
         const finalMessages = baseMessages.map((message) =>
           message.id === assistantId
-            ? { ...message, content, model: currentModel, status }
+            ? {
+                ...message,
+                content,
+                model: currentModel,
+                status,
+                error: errorDisplay
+                  ? {
+                      title: errorDisplay.title,
+                      message: errorDisplay.message,
+                      kind: errorDisplay.kind,
+                    }
+                  : null,
+              }
             : message,
         );
         setMessages(finalMessages);
         await persistNow(sessionRecord, finalMessages);
-        if (emptyDone) setError(mapAiError({ code: 50207 }));
       }
     },
     [persistNow, schedulePersist],
@@ -455,6 +485,7 @@ export function AiChatPage(): React.JSX.Element {
         status: 'complete',
         model: null,
         createdAt: new Date().toISOString(),
+        error: null,
       };
       const nextMessages = [...messagesRef.current, userMessage];
       setMessages(nextMessages);
@@ -765,6 +796,11 @@ export function AiChatPage(): React.JSX.Element {
                               : '生成中断，未收到内容'}
                         </p>
                       )}
+                      {message.error && (
+                        <p className="mt-1.5 text-xs text-rose-600">
+                          {message.error.title}：{message.error.message}
+                        </p>
+                      )}
                       <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-text-tertiary">
                         {message.model && <span className="truncate">{message.model}</span>}
                         {statusLabel && (
@@ -811,11 +847,19 @@ export function AiChatPage(): React.JSX.Element {
           <div role="alert" className="mb-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
             <p className="font-semibold">{error.title}</p>
             <p className="mt-0.5">{error.message}</p>
-            {error.retryable && (
+            {error.kind === 'session-expired' ? (
+              <button
+                type="button"
+                className="mt-1 font-medium text-primary"
+                onClick={() => notifyUserSessionExpired()}
+              >
+                重新登录
+              </button>
+            ) : error.retryable ? (
               <button type="button" className="mt-1 font-medium text-primary" onClick={handleRetry}>
                 重试
               </button>
-            )}
+            ) : null}
           </div>
         )}
 

@@ -6,7 +6,7 @@
  * - 页面和 Hook 不直接拼接 `/api/ai/*` 路径，也不直接读取 API Key。
  */
 
-import { userClient } from './user-client';
+import { refreshUserSession, userClient } from './user-client';
 import { ApiRequestError } from './errors';
 import type { ApiSuccessResponse } from './auth-types';
 import type {
@@ -177,7 +177,8 @@ async function readApiErrorResponse(response: Response): Promise<ApiRequestError
 
 // 默认刷新会话：与 Axios 使用同一 /api 前缀，复用现有 refresh Cookie。
 function defaultRefreshSession(): Promise<void> {
-  return userClient.post('/auth/refresh').then(() => undefined);
+  // 与 Axios 共用单飞刷新，避免两个请求同时轮换 refresh token 导致其中一个失效。
+  return refreshUserSession();
 }
 
 /**

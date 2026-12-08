@@ -82,7 +82,43 @@ void (async () => {
     });
     await Promise.allSettled([concurrentClient.get('/accounts'), concurrentClient.get('/categories')]);
     assert.equal(authFailureCount, 1);
-    console.log('api client concurrent 401 contract passed');
+      console.log('api client concurrent 401 contract passed');
+
+    // 注入的刷新函数必须与 Axios 共用单飞：两个并发 401 只刷新一次。
+    axios.defaults.adapter = async (config) => {
+      const seen = refreshSeen;
+      if (config.url?.startsWith('/protected') && !seen.has(config.url)) {
+        seen.add(config.url);
+        const unauthorized = {
+          data: { success: false, code: 40101, message: '登录状态已失效', data: null },
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: {},
+          config,
+        };
+        throw new AxiosError('Request failed with status code 401', 'ERR_BAD_REQUEST', config, undefined, unauthorized);
+      }
+      return {
+        data: { success: true, code: 0, message: '操作成功', data: null },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
+    };
+    const refreshSeen = new Set<string>();
+    let sharedRefreshCount = 0;
+    const sharedClient = createApiClient({
+      refreshPath: '/auth/refresh',
+      onRefreshFailure: () => undefined,
+      refresh: async () => {
+        sharedRefreshCount += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      },
+    });
+    await Promise.all([sharedClient.get('/protected-a'), sharedClient.get('/protected-b')]);
+    assert.equal(sharedRefreshCount, 1);
+    console.log('api client shared refresh contract passed');
   } finally {
     axios.defaults.adapter = originalAdapter;
   }

@@ -59,6 +59,10 @@ export interface AiMessageRecord {
   status: AiMessageStatus;
   model: string | null;
   createdAt: string;
+  /** 失败原因随消息持久化，重试/刷新后仍能在气泡里看到，而不是只存在于页面状态。 */
+  errorTitle?: string | null;
+  errorMessage?: string | null;
+  errorKind?: string | null;
 }
 
 /** 导航和助手页共享的轻量摘要，刻意不包含 apiKey。 */
