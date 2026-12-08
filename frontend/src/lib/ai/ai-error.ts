@@ -4,6 +4,10 @@
  * 业务码来源：docs/api/AI助手接口.md §7。文案不包含 Key、请求头、堆栈或内部地址。
  */
 
+/**
+ * 错误类型枚举，覆盖后端业务码、客户端网络/超时、本地存储和离线。
+ * 页面用它决定展示文案与恢复动作，不直接消费原始错误。
+ */
 export type AiErrorKind =
   | 'invalid-base-url'
   | 'invalid-message'
@@ -33,6 +37,10 @@ export type AiErrorKind =
   | 'storage'
   | 'unknown';
 
+/**
+ * 可直接渲染的错误信息。
+ * title/message/action 均为用户可见中文；retryable 表示是否适合提供“重试”。
+ */
 export interface AiErrorDisplay {
   kind: AiErrorKind;
   title: string;
@@ -41,6 +49,10 @@ export interface AiErrorDisplay {
   retryable: boolean;
 }
 
+/**
+ * 错误映射输入。
+ * code 为后端业务码；kind 为客户端本地异常，优先级高于 code；detail 会被截断和脱敏。
+ */
 export interface AiErrorInput {
   code?: number | null;
   reason?: string | null;
@@ -61,6 +73,9 @@ export interface AiErrorInput {
     | 'storage';
 }
 
+/**
+ * 限流提示拼接：有 Retry-After 秒数就显示具体等待时间，否则只提示稍后重试。
+ */
 function withRetryWait(base: string, retryAfterSeconds: number | null | undefined): string {
   return typeof retryAfterSeconds === 'number' && retryAfterSeconds > 0
     ? `${base}，请 ${Math.ceil(retryAfterSeconds)} 秒后重试`
@@ -68,6 +83,10 @@ function withRetryWait(base: string, retryAfterSeconds: number | null | undefine
 }
 
 /** 后端 detail 只展示一行，最多 120 字符，避免长段错误说明撑破气泡。 */
+/**
+ * 清洗后端错误说明：合并空白、截断到 120 字符。
+ * 只用于展示一行原因，不能包含 Key、请求头或堆栈。
+ */
 export function sanitizeAiDetail(detail: string | null | undefined): string | null {
   if (!detail) return null;
   const singleLine = detail.replace(/\s+/g, ' ').trim();
@@ -75,9 +94,14 @@ export function sanitizeAiDetail(detail: string | null | undefined): string | nu
   return Array.from(singleLine).slice(0, 120).join('');
 }
 
+/**
+ * 把业务码、流中 error 事件或客户端异常映射为“发生了什么 + 用户能做什么”。
+ * 未知错误保留一行脱敏说明，不暴露内部地址或堆栈。
+ */
 export function mapAiError(input: AiErrorInput): AiErrorDisplay {
   const detail = sanitizeAiDetail(input.detail);
 
+  // 客户端本地异常优先：同一个错误如果既带 code 又有本地 kind，以本地原因为准。
   switch (input.kind) {
     case 'offline':
       return {
@@ -163,6 +187,7 @@ export function mapAiError(input: AiErrorInput): AiErrorDisplay {
       break;
   }
 
+  // 地址与请求参数：设置页字段错误，用户改完即可重试。
   switch (input.code) {
     case 40071:
       return {
@@ -196,6 +221,7 @@ export function mapAiError(input: AiErrorInput): AiErrorDisplay {
         action: '新建对话',
         retryable: false,
       };
+  // 登录态失效：只有本服务 401 会走到这里；模型 Key 无效是 50201，不能跳登录。
     case 40101:
       return {
         kind: 'session-expired',
@@ -212,6 +238,7 @@ export function mapAiError(input: AiErrorInput): AiErrorDisplay {
         action: '新建对话',
         retryable: false,
       };
+  // 限流：有 retryAfterSeconds 就显示具体等待时间，没有则提示稍后重试。
     case 42901:
     case 42902:
       return {
@@ -221,6 +248,7 @@ export function mapAiError(input: AiErrorInput): AiErrorDisplay {
         action: '稍后重试',
         retryable: true,
       };
+  // 上游鉴权与模型选择：引导用户去设置页，不在对话页直接重试。
     case 50201:
       return {
         kind: 'key-invalid',
@@ -271,6 +299,7 @@ export function mapAiError(input: AiErrorInput): AiErrorDisplay {
         action: '调整后重试',
         retryable: true,
       };
+  // 上游服务、响应格式、空内容、超限与中断：多数可重试，不自动重试。
     case 50205:
       return {
         kind: 'server-error',
@@ -335,6 +364,7 @@ export function mapAiError(input: AiErrorInput): AiErrorDisplay {
         action: '稍后再试',
         retryable: false,
       };
+  // 超时：连接、首包、空闲、总时长分开提示，方便用户判断是网络还是模型太慢。
     case 50401:
       return {
         kind: 'connect-timeout',

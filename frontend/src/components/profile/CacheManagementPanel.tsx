@@ -50,6 +50,10 @@ export function CacheManagementPanel(): React.JSX.Element {
     return () => window.clearTimeout(timer);
   }, [loadStats]);
 
+/**
+ * 执行清理操作并刷新统计。
+ * “清理全部”额外清除 AI 历史但保留 AI 配置；清理失败保留页面数据并提示重试。
+ */
   const runAction = async (kind: 'images' | 'snapshots' | 'all'): Promise<void> => {
     if (!userId) return;
     if (

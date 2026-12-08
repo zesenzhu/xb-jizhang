@@ -1,3 +1,5 @@
+// Markdown 组件：脚本转义、危险链接降级、远程图片不自动加载。
+
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';

@@ -1,3 +1,5 @@
+// IndexedDB 键：会话与消息按用户、会话、消息三级隔离。
+
 import assert from 'node:assert/strict';
 import { aiMessageStorageKey, aiSessionStorageKey } from '../src/lib/offline/ai-storage';
 

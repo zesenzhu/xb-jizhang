@@ -25,6 +25,7 @@ export function UserNavShell({ children }: UserNavShellProps): React.JSX.Element
   const currentTab = pathname ? getUserPrimaryTab(pathname) : null;
   const isPrimaryTab = pathname ? isUserPrimaryTabRoute(pathname) : false;
   // 助手页自己按「视口 - 底栏」计算高度，外壳不再叠加底部留白，避免输入框上方出现空档。
+  // 助手页自行按“视口 - 底栏”计算高度，外壳不再叠加底部留白。
   const isAssistantPage = currentTab === 'assistant';
 
   return (

@@ -10,6 +10,10 @@ import {
   countCharacters,
 } from '@/lib/ai/limits';
 
+/**
+ * 输入区属性。
+ * streaming 时发送禁用、停止可用；disabled 由离线、未同意或未配置等外部状态决定。
+ */
 export interface AiComposerProps {
   value: string;
   onChange: (value: string) => void;
@@ -22,6 +26,10 @@ export interface AiComposerProps {
 }
 
 /** 多行输入：移动端回车换行，桌面 Ctrl/Cmd+Enter 发送；生成中发送禁用、停止可用。 */
+/**
+ * 多行输入与发送/停止按钮。
+ * 移动端回车只换行，桌面 Ctrl/Cmd+Enter 发送；输入超过 4000 字禁止发送并提示。
+ */
 export function AiComposer({
   value,
   onChange,
@@ -38,6 +46,7 @@ export function AiComposer({
   const overLimit = characters > AI_INPUT_MAX_CHARS;
   const remaining = AI_INPUT_MAX_CHARS - characters;
 
+  // 内容变化时重算高度：最多 6 行；未超过上限时隐藏滚动条，避免单行输入出现竖条。
   React.useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -48,6 +57,7 @@ export function AiComposer({
     textarea.style.overflowY = contentHeight > 144 ? 'auto' : 'hidden';
   }, [value, textareaRef]);
 
+  // 快捷键发送只支持桌面组合键，避免移动端回车误发送。
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();

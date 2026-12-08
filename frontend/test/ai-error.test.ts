@@ -1,3 +1,5 @@
+// 错误映射：后端业务码与客户端异常到用户文案、动作和是否可重试。
+
 import assert from 'node:assert/strict';
 import { mapAiError, sanitizeAiDetail } from '../src/lib/ai/ai-error';
 

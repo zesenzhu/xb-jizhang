@@ -1,3 +1,5 @@
+// 上限与标题：输入字数、20 条/12000 字符上下文、会话标题截断。
+
 import assert from 'node:assert/strict';
 import {
   AI_CONTEXT_MAX_CHARS,

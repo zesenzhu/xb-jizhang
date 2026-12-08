@@ -35,6 +35,11 @@ function defaultAllowInsecureLocalhost(): boolean {
   return process.env.NODE_ENV !== 'production';
 }
 
+/**
+ * 校验并归一 Base URL。
+ * 规则：绝对 URL；生产只允许 https，开发额外允许本机 http；去掉末尾斜杠；
+ * 空路径补 /v1；拒绝账号密码、查询串和片段。真正保存时以服务端返回的 baseUrl 为准。
+ */
 export function normalizeBaseUrl(
   input: string,
   options: NormalizeBaseUrlOptions = {},
@@ -72,6 +77,9 @@ export function normalizeBaseUrl(
 }
 
 /** 设置页“实际请求地址”预览：模型列表固定为 `{baseUrl}/models`。 */
+/**
+ * 设置页展示最终请求地址：模型列表固定为 {baseUrl}/models。
+ */
 export function previewModelsUrl(baseUrl: string): string {
   return `${baseUrl}/models`;
 }

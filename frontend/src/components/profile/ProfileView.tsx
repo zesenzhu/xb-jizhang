@@ -63,6 +63,7 @@ export function ProfileView({
         <h1 className="text-xl font-bold text-text-main">我的</h1>
       </div>
 
+      {/* 一次性提示：例如从助手页跳回时说明如何开启，刷新后不再重复。 */}
       {notice && (
         <div
           role="status"

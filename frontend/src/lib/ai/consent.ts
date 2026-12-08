@@ -7,8 +7,16 @@
 import type { AiConsentRecord } from '@/lib/offline/ai-storage-types';
 
 /** 说明内容或条款变化时递增；与页面展示的说明版本保持一致。 */
+/**
+ * 隐私说明版本号。
+ * 说明内容或条款变化时递增，用户需要重新同意；历史对话不因版本升级删除。
+ */
 export const AI_CONSENT_VERSION = '2026-12-07';
 
+/**
+ * 判断本地同意记录是否覆盖当前说明版本。
+ * record 为 null 表示从未同意；版本不一致按未同意处理。
+ */
 export function hasValidConsent(
   record: AiConsentRecord | null,
   version: string = AI_CONSENT_VERSION,

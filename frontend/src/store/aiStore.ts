@@ -8,8 +8,15 @@
 import { create } from 'zustand';
 import type { AiSummary } from '@/lib/offline/ai-storage-types';
 
+/**
+ * 摘要加载状态。unknown 时导航不提前增减入口，避免刷新时闪动。
+ */
 export type AiStoreStatus = 'unknown' | 'ready';
 
+/**
+ * AI 启用摘要与更新动作。
+ * 只保存导航和助手页需要的字段，不保存完整配置或 API Key。
+ */
 export interface AiStoreState extends AiSummary {
   status: AiStoreStatus;
   setSummary: (summary: AiSummary) => void;
@@ -23,6 +30,10 @@ const emptySummary: AiSummary = {
   consentAgreed: false,
 };
 
+/**
+ * 全局 AI 摘要 store。
+ * setSummary 在登录/读取配置后调用；clear 在退出登录、切换账号或读取失败时调用。
+ */
 export const useAiStore = create<AiStoreState>((set) => ({
   ...emptySummary,
   status: 'unknown',

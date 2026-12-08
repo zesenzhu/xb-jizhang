@@ -106,6 +106,10 @@ export function shouldProtectRoute(pathname: string): boolean {
  */
 export type UserPrimaryTab = 'ledger' | 'statistics' | 'assistant' | 'profile';
 
+/**
+ * 主导航项定义。
+ * label/route 供移动端底栏与桌面顶部条共用；requiresAssistant 控制 AI 关闭时是否出现。
+ */
 export interface PrimaryTabDefinition {
   key: UserPrimaryTab;
   label: string;
@@ -130,6 +134,10 @@ export const USER_PRIMARY_TAB_ROUTES: Record<string, UserPrimaryTab> = {
 };
 
 /** 按 AI 启用状态过滤主导航项，保持固定顺序；关闭时不留占位或禁用项。 */
+/**
+ * 按 AI 启用状态过滤主导航项，保持固定顺序。
+ * 关闭时直接不返回 assistant，不渲染禁用态或占位项。
+ */
 export function getVisiblePrimaryTabs(assistantEnabled: boolean): PrimaryTabDefinition[] {
   return USER_PRIMARY_TABS.filter((tab) => assistantEnabled || !tab.requiresAssistant);
 }

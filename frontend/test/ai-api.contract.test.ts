@@ -1,3 +1,5 @@
+// 契约测试：三个 AI 接口的请求形状、SSE 分片、401 刷新、超时/停止/空响应。
+
 import assert from 'node:assert/strict';
 import type { AxiosAdapter } from 'axios';
 import {

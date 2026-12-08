@@ -5,6 +5,9 @@ import { ShieldCheck } from 'lucide-react';
 import { BottomSheet, SHEET_BODY_SCROLL_ALONE } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 
+/**
+ * 隐私同意面板属性；busy 用于防止保存同意时重复点击。
+ */
 export interface AiConsentSheetProps {
   open: boolean;
   onAgree: () => void;
@@ -12,6 +15,10 @@ export interface AiConsentSheetProps {
   busy?: boolean;
 }
 
+/**
+ * 首次同意必须展示的说明要点。
+ * 顺序按需求 §5.6.1：数据去向、费用、转发与不持久化、境外处理、本地历史、内容准确性、Key 保管。
+ */
 const POINTS: readonly string[] = [
   '你输入的文本和对话上下文会发送到你填写的模型服务地址，小宝记账只负责转发。',
   '小宝记账不内置模型、不代付模型费用，模型服务由你自行选择。',
@@ -23,6 +30,10 @@ const POINTS: readonly string[] = [
 ];
 
 /** 首次进入助手页（或说明版本升级）时的隐私同意；未同意前不发送任何请求。 */
+/**
+ * 隐私说明与同意入口。
+ * 未同意前输入区禁用、不发送任何模型请求；“暂不使用”只关闭面板，可再次打开。
+ */
 export function AiConsentSheet({
   open,
   onAgree,

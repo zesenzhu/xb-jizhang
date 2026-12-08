@@ -1,3 +1,5 @@
+// API 基址：缺省 /api、末尾斜杠归一，保证 Axios 与 SSE 使用同一地址。
+
 import assert from 'node:assert/strict';
 import { resolveApiBaseUrl } from '../src/lib/api/api-base';
 

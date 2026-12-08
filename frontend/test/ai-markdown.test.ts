@@ -1,3 +1,5 @@
+// 受限 Markdown：块级/行内解析、原始 HTML 转义、危险协议与图片降级。
+
 import assert from 'node:assert/strict';
 import { parseMarkdown, parseMarkdownInline } from '../src/lib/ai/markdown';
 

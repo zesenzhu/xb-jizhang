@@ -6,12 +6,20 @@
  * 图片语法不生成图片节点，统一降级为链接，避免自动发起远程请求。
  */
 
+/**
+ * 行内节点。
+ * 只包含文本、粗体、行内代码和 http(s) 链接；图片语法在解析阶段就降级为链接，不生成图片节点。
+ */
 export type MarkdownInline =
   | { type: 'text'; value: string }
   | { type: 'strong'; value: MarkdownInline[] }
   | { type: 'code'; value: string }
   | { type: 'link'; href: string; label: string };
 
+/**
+ * 块级节点。
+ * 只覆盖需求允许的标题、段落、列表、引用和代码块，渲染层按类型输出 React 节点。
+ */
 export type MarkdownBlock =
   | { type: 'heading'; level: number; inlines: MarkdownInline[] }
   | { type: 'paragraph'; inlines: MarkdownInline[] }
@@ -25,6 +33,10 @@ const ORDERED_LIST_PATTERN = /^\s*\d{1,9}[.)]\s+(.*)$/;
 const UNORDERED_LIST_PATTERN = /^\s*[-*+]\s+(.*)$/;
 
 /** 链接只允许 http/https；`javascript:`、`data:` 等一律降级为纯文本。 */
+/**
+ * 链接白名单：只允许 http/https。
+ * `javascript:`、`data:` 和相对地址一律降级为纯文本，避免点击执行脚本。
+ */
 export function isSafeMarkdownHref(href: string): boolean {
   try {
     const parsed = new URL(href);
@@ -34,6 +46,9 @@ export function isSafeMarkdownHref(href: string): boolean {
   }
 }
 
+/**
+ * 追加文本节点；相邻文本合并成一个节点，减少渲染层级。
+ */
 function pushText(nodes: MarkdownInline[], value: string): void {
   if (value.length === 0) return;
   const last = nodes[nodes.length - 1];
@@ -44,7 +59,10 @@ function pushText(nodes: MarkdownInline[], value: string): void {
   nodes.push({ type: 'text', value });
 }
 
-/** 解析行内语法：代码 > 链接/图片 > 粗体，其余按纯文本处理。 */
+/**
+ * 解析行内语法，优先级为代码 > 链接/图片 > 粗体。
+ * 未闭合的标记保持字面量，不能吞掉后续正文。
+ */
 export function parseMarkdownInline(input: string): MarkdownInline[] {
   const nodes: MarkdownInline[] = [];
   let index = 0;
@@ -108,16 +126,26 @@ export function parseMarkdownInline(input: string): MarkdownInline[] {
   return nodes;
 }
 
+/**
+ * 判断一行是否开始/结束代码围栏；围栏语言标识不参与安全判断。
+ */
 function isFenceStart(line: string): boolean {
   return line.trimStart().startsWith('```');
 }
 
+/**
+ * 读取代码块语言标识；空标识返回 null，渲染层只用于展示，不做语法高亮。
+ */
 function fenceLanguage(line: string): string | null {
   const trimmed = line.trimStart();
   const language = trimmed.slice(3).trim();
   return language.length > 0 ? language : null;
 }
 
+/**
+ * 把受限 Markdown 切成块级 AST。
+ * 按行扫描：代码围栏、标题、引用、列表优先，其余合并为段落；未闭合代码块按到文末处理。
+ */
 export function parseMarkdown(input: string): MarkdownBlock[] {
   const lines = input.replace(/\r\n/g, '\n').split('\n');
   const blocks: MarkdownBlock[] = [];
@@ -131,6 +159,7 @@ export function parseMarkdown(input: string): MarkdownBlock[] {
       continue;
     }
 
+    // 代码围栏必须整段吃掉，内部的 #、-、> 不能被当成标题或列表。
     if (isFenceStart(line)) {
       const language = fenceLanguage(line);
       const codeLines: string[] = [];
@@ -146,6 +175,7 @@ export function parseMarkdown(input: string): MarkdownBlock[] {
     }
 
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    // 标题最多 6 级；渲染层会再降级成 h3/h4，避免在消息气泡里出现页面级 h1。
     if (heading) {
       blocks.push({
         type: 'heading',
@@ -156,6 +186,7 @@ export function parseMarkdown(input: string): MarkdownBlock[] {
       continue;
     }
 
+    // 连续引用行合并成一个块，保留引用内部的空格和换行。
     if (/^\s*>\s?/.test(line)) {
       const quoteLines: string[] = [];
       while (index < lines.length && /^\s*>\s?/.test(lines[index] ?? '')) {
@@ -166,6 +197,7 @@ export function parseMarkdown(input: string): MarkdownBlock[] {
       continue;
     }
 
+    // 只按同一类型连续收集列表项；嵌套列表在本期扁平化，避免层级过深撑破气泡。
     const ordered = ORDERED_LIST_PATTERN.test(line);
     const unordered = UNORDERED_LIST_PATTERN.test(line);
     if (ordered || unordered) {

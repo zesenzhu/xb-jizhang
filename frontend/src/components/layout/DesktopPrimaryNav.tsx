@@ -16,6 +16,10 @@ const ICONS: Record<UserPrimaryTab, typeof NotebookTabs> = {
   profile: User,
 };
 
+/**
+ * 桌面顶部导航属性。
+ * activeTab 由当前路由推导；assistantEnabled 决定是否出现第四项。
+ */
 export interface DesktopPrimaryNavProps {
   activeTab: UserPrimaryTab;
   assistantEnabled?: boolean;

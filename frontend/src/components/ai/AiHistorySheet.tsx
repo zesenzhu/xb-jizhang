@@ -7,6 +7,10 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { AiSessionRecord } from '@/lib/offline/ai-storage-types';
 
+/**
+ * 历史面板属性。
+ * sessions 已按更新时间倒序；删除与清空由父组件执行二次确认后的持久化操作。
+ */
 export interface AiHistorySheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -17,6 +21,9 @@ export interface AiHistorySheetProps {
   onClearAll: () => void | Promise<void>;
 }
 
+/**
+ * 把最近更新时间格式化为“月/日 时:分”；非法时间返回空串，避免出现 Invalid Date。
+ */
 function formatUpdatedAt(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -28,6 +35,10 @@ function formatUpdatedAt(value: string): string {
   });
 }
 
+/**
+ * 本地会话历史面板。
+ * 支持打开、删除单个会话和清空全部；空态明确说明还没有记录。
+ */
 export function AiHistorySheet({
   open,
   onOpenChange,
@@ -37,6 +48,7 @@ export function AiHistorySheet({
   onDelete,
   onClearAll,
 }: AiHistorySheetProps): React.JSX.Element {
+  // 删除与清空都需要二次确认；确认后把持久化交给父组件，面板只负责触发。
   const handleDelete = (session: AiSessionRecord): void => {
     if (!window.confirm(`删除会话「${session.title}」？此操作不可恢复。`)) return;
     void onDelete(session);

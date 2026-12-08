@@ -1,3 +1,5 @@
+// SSE：任意分片、CRLF、多行 data、心跳忽略与强类型事件映射。
+
 import assert from 'node:assert/strict';
 import { createSseParser, parseChatEvent } from '../src/lib/ai/sse';
 

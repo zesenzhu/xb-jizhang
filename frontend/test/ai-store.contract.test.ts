@@ -1,3 +1,5 @@
+// AI 摘要 store：初始 unknown、就绪摘要与退出清理，且不保存 apiKey。
+
 import assert from 'node:assert/strict';
 import { useAiStore } from '../src/store/aiStore';
 

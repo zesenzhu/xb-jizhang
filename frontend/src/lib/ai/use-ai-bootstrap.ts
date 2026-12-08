@@ -14,6 +14,11 @@ import { loadAiSummary } from '@/lib/offline/ai-storage';
 import { useAiStore } from '@/store/aiStore';
 import { useUserAuthStore } from '@/store/userAuthStore';
 
+/**
+ * 在用户工作区挂载 AI 摘要的初始化与同步。
+ * 登录后读取本机摘要；跨标签页配置/同意变化时重读；退出登录立即清空。
+ * 读取失败时保持入口隐藏，不能因为本地存储异常阻塞其他页面。
+ */
 export function useAiBootstrap(): void {
   const userId = useUserAuthStore((state) => state.currentUser?.id ?? null);
   const authStatus = useUserAuthStore((state) => state.status);

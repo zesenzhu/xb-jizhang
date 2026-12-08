@@ -19,6 +19,10 @@ const ICONS: Record<UserPrimaryTab, typeof NotebookTabs> = {
   profile: User,
 };
 
+/**
+ * 移动端底部主导航属性。
+ * assistantEnabled=false 时只渲染三项，不保留占位或禁用项。
+ */
 export interface MobileBottomNavProps {
   activeTab: NavTab;
   /** AI 助手开启且配置有效时为四项；关闭时不留禁用项。 */
@@ -27,12 +31,17 @@ export interface MobileBottomNavProps {
   className?: string;
 }
 
+/**
+ * 移动端底部导航。
+ * 图标与文案来自共享主导航配置，保证与桌面顶部条顺序一致；四项时等宽排列。
+ */
 export function MobileBottomNav({
   activeTab,
   assistantEnabled = false,
   onTabChange,
   className,
 }: MobileBottomNavProps): React.JSX.Element {
+  // 每次渲染按启用状态取导航项；开关变化后无需刷新页面即可增减入口。
   const tabs: PrimaryTabDefinition[] = getVisiblePrimaryTabs(assistantEnabled);
 
   return (

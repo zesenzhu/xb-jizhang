@@ -8,6 +8,10 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { AI_MODEL_INPUT_MAX_CHARS } from '@/lib/ai/limits';
 
+/**
+ * 模型选择属性。
+ * models 为服务端返回的字符串数组；manualMode 表示使用手动输入，与列表单选互斥。
+ */
 export interface ModelPickerProps {
   models: readonly string[];
   value: string;
@@ -21,8 +25,8 @@ export interface ModelPickerProps {
 }
 
 /**
- * 模型选择：列表单选（超过 10 个支持搜索）+ 手动输入互斥。
- * 实际请求仍由父组件发起；这里不发网络请求。
+ * 模型选择器：列表单选（超过 10 个支持搜索）+ 手动输入互斥。
+ * 列表不可用或用户选择手动输入时切换为文本框；实际请求仍由父组件发起，这里不发网络请求。
  */
 export function ModelPicker({
   models,
@@ -36,12 +40,14 @@ export function ModelPicker({
 }: ModelPickerProps): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState('');
+  // 搜索只在本地过滤，不重新请求模型列表；大小写不敏感。
   const filtered = React.useMemo(() => {
     const keyword = query.trim().toLowerCase();
     if (keyword.length === 0) return models;
     return models.filter((model) => model.toLowerCase().includes(keyword));
   }, [models, query]);
 
+  // 列表不可用时直接展示手动输入，避免用户卡在“先获取模型”这一步。
   if (manualMode || models.length === 0) {
     return (
       <div className="space-y-1.5">

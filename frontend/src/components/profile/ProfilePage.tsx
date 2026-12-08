@@ -95,6 +95,10 @@ export function ProfilePage(): React.JSX.Element {
   });
   const invitationCount = invitationsQuery.data?.length ?? 0;
 
+/**
+ * 结束本地会话并跳转登录页。
+ * 默认清除当前账号的 AI 配置与历史（退出登录）；修改密码时传 clearAi=false，只清会话。
+ */
   const clearSessionAndRedirect = async (
     options: { clearAi?: boolean } = {},
   ): Promise<void> => {
@@ -211,6 +215,7 @@ export function ProfilePage(): React.JSX.Element {
       icon: 'palette',
       onClick: () => router.push('/user/appearance'),
     },
+    // 第七期入口：位于外观与皮肤之后，进入独立设置页。
     {
       key: 'assistant',
       label: 'AI 助手',

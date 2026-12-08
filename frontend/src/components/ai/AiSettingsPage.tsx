@@ -25,8 +25,13 @@ import { useAiStore } from '@/store/aiStore';
 import { useUserAuthStore } from '@/store/userAuthStore';
 import { cn } from '@/lib/utils';
 
+// 设置页当前正在执行的操作；非空时禁用所有输入，避免测试/保存期间改字段。
 type BusyKind = 'models' | 'test' | 'save' | null;
 
+/**
+ * 把地址校验错误码翻译成字段下方的中文提示。
+ * 只做展示映射，真正的地址归一仍由 normalizeBaseUrl 负责。
+ */
 function baseUrlErrorMessage(code: BaseUrlErrorCode): string {
   switch (code) {
     case 'EMPTY':
@@ -43,10 +48,16 @@ function baseUrlErrorMessage(code: BaseUrlErrorCode): string {
   }
 }
 
+/**
+ * AI 助手设置页。
+ * 负责表单校验、模型获取、测试连接、保存生效配置、启停开关和删除配置；
+ * 配置与 Key 只写本机 IndexedDB，页面不把它们放进全局状态。
+ */
 export function AiSettingsPage(): React.JSX.Element {
   const userId = useUserAuthStore((state) => state.currentUser?.id ?? null);
   const setSummary = useAiStore((state) => state.setSummary);
 
+  // settings 是“已保存的生效配置”；apiKey 输入框留空时沿用 settings.apiKey。
   const [settings, setSettings] = React.useState<AiSettingsRecord | null>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [baseUrl, setBaseUrl] = React.useState('');
@@ -67,6 +78,7 @@ export function AiSettingsPage(): React.JSX.Element {
   const [deleteHistory, setDeleteHistory] = React.useState(true);
   const [deleteBusy, setDeleteBusy] = React.useState(false);
 
+  // 首次进入：读取本机配置并预填地址/模型；Key 只显示掩码，不回填到输入框。
   React.useEffect(() => {
     if (!userId) return;
     let cancelled = false;
@@ -89,16 +101,25 @@ export function AiSettingsPage(): React.JSX.Element {
     };
   }, [userId]);
 
+/**
+ * 保存/删除/切换开关后刷新导航摘要。
+ * 摘要不含 Key，只用于决定是否显示「助手」入口。
+ */
   const refreshSummary = React.useCallback(async (): Promise<void> => {
     if (!userId) return;
     setSummary(await loadAiSummary(userId, AI_CONSENT_VERSION));
   }, [setSummary, userId]);
 
+  // 新输入的 Key 优先；留空表示沿用已保存 Key，避免编辑其他字段时必须重新输入。
   const effectiveKey = apiKey.trim().length > 0 ? apiKey.trim() : (settings?.apiKey ?? '');
   const preview = normalizeBaseUrl(baseUrl);
   const staleModel =
     model.trim().length > 0 && models.length > 0 && !models.includes(model.trim());
 
+/**
+ * 把 Axios 业务错误或网络异常转成可展示的错误信息。
+ * 不向页面透出原始请求头、堆栈或 Key。
+ */
   const handleApiError = (cause: unknown): void => {
     if (cause instanceof ApiRequestError) {
       setError(mapAiError({ code: cause.code, httpStatus: cause.status }));
@@ -108,6 +129,10 @@ export function AiSettingsPage(): React.JSX.Element {
   };
 
   // 获取模型只需要地址和 Key；测试连接/保存才要求模型。
+/**
+ * 校验地址、Key 和模型。
+ * 获取模型只要求地址与 Key；测试连接/保存还要求模型，返回归一后的地址供请求使用。
+ */
   const validate = (requireModel: boolean): { baseUrl: string; model: string } | null => {
     const nextErrors: typeof errors = {};
     const normalized = normalizeBaseUrl(baseUrl);
@@ -120,6 +145,10 @@ export function AiSettingsPage(): React.JSX.Element {
     return { baseUrl: normalized.baseUrl, model: trimmedModel };
   };
 
+/**
+ * 获取模型列表。
+ * 使用当前表单值而不是已保存配置；成功后回填服务端归一化地址，只有一个模型时自动选中。
+ */
   const handleFetchModels = async (): Promise<void> => {
     const valid = validate(false);
     if (!valid || !userId) return;
@@ -149,6 +178,10 @@ export function AiSettingsPage(): React.JSX.Element {
     }
   };
 
+/**
+ * 测试连接；saveAfterTest=true 时测试成功后立即写入生效配置。
+ * 失败保留表单和旧配置，不把失败的新配置写入本机。
+ */
   const handleTest = async (saveAfterTest: boolean): Promise<void> => {
     const valid = validate(true);
     if (!valid || !userId) return;
@@ -193,6 +226,10 @@ export function AiSettingsPage(): React.JSX.Element {
     }
   };
 
+/**
+ * 切换启用开关。
+ * 只有存在生效配置（即最近一次保存并测试成功）时才允许打开；切换后广播给其他标签页。
+ */
   const handleToggleEnabled = async (): Promise<void> => {
     if (!userId) return;
     if (!settings) {
@@ -214,6 +251,10 @@ export function AiSettingsPage(): React.JSX.Element {
     }
   };
 
+/**
+ * 删除配置：清除地址、Key、模型和启用状态。
+ * 按用户勾选决定是否同时删除本地对话历史；同意记录保留。
+ */
   const handleDelete = async (): Promise<void> => {
     if (!userId) return;
     setDeleteBusy(true);
@@ -241,6 +282,7 @@ export function AiSettingsPage(): React.JSX.Element {
 
   return (
     <SecondaryLayout title="AI 助手" subtitle="我的设置" fallbackBackUrl="/user/profile">
+      {/* 顶部开关卡：说明开启后的导航变化，未保存配置时不可操作。 */}
       <div className="mx-auto max-w-md space-y-4">
         <section className="rounded-2xl border border-app-border bg-app-card p-4">
           <div className="flex items-center justify-between gap-3">
@@ -279,6 +321,7 @@ export function AiSettingsPage(): React.JSX.Element {
           )}
         </section>
 
+        {/* 配置表单：地址 → Key → 模型，顺序与用户配置心智一致。 */}
         <section className="space-y-4 rounded-2xl border border-app-border bg-app-card p-4">
           <div className="space-y-1.5">
             <label htmlFor="ai-base-url" className="text-sm font-medium text-text-main">
@@ -339,6 +382,7 @@ export function AiSettingsPage(): React.JSX.Element {
           </div>
         </section>
 
+        {/* 成功提示与错误卡片都放在表单下方、操作按钮上方，失败时保留上下文。 */}
         {notice && (
           <div
             role="status"
@@ -392,6 +436,7 @@ export function AiSettingsPage(): React.JSX.Element {
         </div>
       </div>
 
+      {/* 删除确认：默认勾选删除历史，但允许只删配置、保留历史。 */}
       <BottomSheet open={deleteOpen} onOpenChange={setDeleteOpen} title="删除配置">
         <div className={SHEET_BODY_SCROLL}>
           <p className="text-sm text-text-main">

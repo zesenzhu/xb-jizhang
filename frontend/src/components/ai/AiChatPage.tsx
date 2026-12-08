@@ -46,6 +46,10 @@ import { useVisualViewport } from '@/lib/viewport/use-visual-viewport';
 import { useUserAuthStore } from '@/store/userAuthStore';
 import { cn } from '@/lib/utils';
 
+/**
+ * 对话页渲染用的消息结构。
+ * 与 IndexedDB 记录的区别是只保留界面需要的字段，status 决定“正在生成/已停止/失败”的展示。
+ */
 interface ChatMessage {
   id: string;
   role: AiChatRole;
@@ -55,12 +59,14 @@ interface ChatMessage {
   createdAt: string;
 }
 
+// 空状态建议问题：只填入输入框，不自动发送，也不暗示本期能读取账本。
 const SUGGESTIONS: readonly string[] = [
   '帮我写一条记账备注',
   '解释一下复式记账',
   '给我一个每月存钱的小计划',
 ];
 
+// 非完成状态的文案；complete 不显示标记，避免每条正常回复都带状态。
 const STATUS_LABEL: Partial<Record<AiMessageStatus, string>> = {
   streaming: '生成中',
   stopped: '已停止',
@@ -68,6 +74,10 @@ const STATUS_LABEL: Partial<Record<AiMessageStatus, string>> = {
   failed: '生成失败',
 };
 
+/**
+ * 把本地消息记录转成界面消息。
+ * 上次关闭时仍在 streaming 的消息按“生成中断”恢复，避免重新打开后永远显示正在生成。
+ */
 function toChatMessage(record: AiMessageRecord): ChatMessage {
   return {
     id: record.messageId,
@@ -80,12 +90,20 @@ function toChatMessage(record: AiMessageRecord): ChatMessage {
   };
 }
 
+/**
+ * 格式化消息时间；非法时间返回空串，避免渲染 Invalid Date。
+ */
 function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 }
 
+/**
+ * AI 助手对话页。
+ * 负责访问守卫、配置与历史加载、SSE 生成、停止/重试、新建会话、隐私同意门槛和本地持久化；
+ * 会话与消息只存在本机，不进入服务端查询缓存。
+ */
 export function AiChatPage(): React.JSX.Element {
   const router = useRouter();
   const userId = useUserAuthStore((state) => state.currentUser?.id ?? null);
@@ -98,6 +116,7 @@ export function AiChatPage(): React.JSX.Element {
   // 键盘弹出时 visualViewport 变小：整个对话容器跟着缩短，输入框始终在键盘上方。
   const { keyboardInset } = useVisualViewport();
 
+  // 页面状态：配置、会话/消息、生成态、错误与各类浮层；消息以组件状态为准，IndexedDB 负责恢复。
   const [settings, setSettings] = React.useState<AiSettingsRecord | null>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [session, setSession] = React.useState<AiSessionRecord | null>(null);
@@ -114,6 +133,7 @@ export function AiChatPage(): React.JSX.Element {
   const [storageFailed, setStorageFailed] = React.useState(false);
   const [showScrollDown, setShowScrollDown] = React.useState(false);
 
+  // refs 用于跨异步回调读取最新值：流式回调、持久化定时器和卸载中止都不应依赖闭包快照。
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLTextAreaElement | null>(null);
   const autoFollowRef = React.useRef(true);
@@ -125,6 +145,7 @@ export function AiChatPage(): React.JSX.Element {
   const messagesRef = React.useRef<ChatMessage[]>([]);
   const settingsRef = React.useRef<AiSettingsRecord | null>(null);
 
+  // 把最新会话/消息/配置同步到 ref，供 setTimeout、SSE 回调和卸载清理读取。
   React.useEffect(() => {
     sessionRef.current = session;
   }, [session]);
@@ -135,12 +156,14 @@ export function AiChatPage(): React.JSX.Element {
     settingsRef.current = settings;
   }, [settings]);
 
+  // 守卫：摘要就绪且未开启/无配置时跳回“我的”，不在助手页渲染半成品。
   // 未开启或配置不完整时回到“我的”，由页面提示下一步。
   React.useEffect(() => {
     if (aiStatus !== 'ready') return;
     if (!aiEnabled || !hasConfig) router.replace('/user/profile?ai=disabled');
   }, [aiStatus, aiEnabled, hasConfig, router]);
 
+  // 首次进入：并行读取配置和会话列表；有最近会话时恢复其消息，否则保持空状态等待第一条消息。
   React.useEffect(() => {
     if (!userId || aiStatus !== 'ready' || !aiEnabled) return;
     let cancelled = false;
@@ -171,6 +194,7 @@ export function AiChatPage(): React.JSX.Element {
     };
   }, [userId, aiStatus, aiEnabled]);
 
+  // 卸载清理：中止进行中的生成并取消未执行的持久化定时器；已生成内容会在 runGeneration 的 finally 落库。
   React.useEffect(() => {
     return () => {
       abortRef.current?.abort();
@@ -178,18 +202,24 @@ export function AiChatPage(): React.JSX.Element {
     };
   }, []);
 
+  // 自动跟随：只有用户仍停留在底部附近时才滚动，避免打断向上翻阅。
   React.useEffect(() => {
     if (!autoFollowRef.current) return;
     const element = scrollRef.current;
     if (element) element.scrollTop = element.scrollHeight;
   }, [messages]);
 
+  // 键盘弹出后可视区变矮，跟随一次到底部，保证输入区与新消息都不被遮挡。
   React.useEffect(() => {
     if (keyboardInset === 0 || !autoFollowRef.current) return;
     const element = scrollRef.current;
     if (element) element.scrollTop = element.scrollHeight;
   }, [keyboardInset]);
 
+/**
+ * 立即把会话和全部消息写入 IndexedDB。
+ * 流式过程中按 1s 节流调用；结束、停止、中断和卸载时强制调用一次。写入失败只提示，不阻断当前对话。
+ */
   const persistNow = React.useCallback(
     async (sessionRecord: AiSessionRecord, msgs: ChatMessage[]): Promise<void> => {
       if (!userId) return;
@@ -231,6 +261,9 @@ export function AiChatPage(): React.JSX.Element {
     [userId],
   );
 
+/**
+ * 节流持久化：1s 内多次 delta 只写一次，避免每个分片都重写整段会话。
+ */
   const schedulePersist = React.useCallback(
     (sessionRecord: AiSessionRecord): void => {
       if (persistTimerRef.current) return;
@@ -242,6 +275,10 @@ export function AiChatPage(): React.JSX.Element {
     [persistNow],
   );
 
+/**
+ * 执行一轮生成：插入助手占位消息、请求 SSE、追加内容并在结束后落库。
+ * 区分完成、用户停止、生成中断和失败四种终态；错误通过 mapAiError 展示，不自动重试。
+ */
   const runGeneration = React.useCallback(
     async (context: ChatMessage[], sessionRecord: AiSessionRecord): Promise<void> => {
       const currentSettings = settingsRef.current;
@@ -353,6 +390,10 @@ export function AiChatPage(): React.JSX.Element {
     [persistNow, schedulePersist],
   );
 
+/**
+ * 发送一条用户消息。
+ * 先做输入/会话上限校验；没有会话时创建并落库；随后启动生成。生成中或未同意隐私说明时直接返回。
+ */
   const sendMessage = async (): Promise<void> => {
     if (!userId || !settings || streaming || !consentAgreed || !isOnline || sendingRef.current) return;
     const text = input.trim();
@@ -408,11 +449,16 @@ export function AiChatPage(): React.JSX.Element {
     }
   };
 
+  // 用户停止：只标记 stoppedRef 并中止请求，终态由 runGeneration 的 finally 统一落库。
   const handleStop = (): void => {
     stoppedRef.current = true;
     abortRef.current?.abort();
   };
 
+/**
+ * 重试最后一条助手消息。
+ * 从失败消息之前重新取上下文，替换该条回复而不是追加新的用户消息。
+ */
   const handleRetry = (): void => {
     if (streaming || !sessionRef.current) return;
     const current = messagesRef.current;
@@ -425,6 +471,10 @@ export function AiChatPage(): React.JSX.Element {
     void runGeneration(context, sessionRef.current);
   };
 
+/**
+ * 新建对话。
+ * 当前会话非空时保留旧会话，创建新的空会话；达到 50 个上限时先确认并删除最早会话；空会话不重复创建。
+ */
   const handleNewChat = async (): Promise<void> => {
     if (streaming) return;
     if (messagesRef.current.length === 0) {
@@ -449,6 +499,9 @@ export function AiChatPage(): React.JSX.Element {
     window.setTimeout(() => inputRef.current?.focus(), 0);
   };
 
+/**
+ * 打开历史会话：读取该会话消息并切换当前会话，同时关闭历史面板。
+ */
   const handleSelectSession = async (target: AiSessionRecord): Promise<void> => {
     if (!userId) return;
     const records = await listAiMessages(userId, target.sessionId);
@@ -459,6 +512,9 @@ export function AiChatPage(): React.JSX.Element {
     setOmitted(false);
   };
 
+/**
+ * 删除单个会话；若删除的是当前会话，同时清空页面消息并回到空状态。
+ */
   const handleDeleteSession = async (target: AiSessionRecord): Promise<void> => {
     if (!userId) return;
     try {
@@ -473,6 +529,9 @@ export function AiChatPage(): React.JSX.Element {
     }
   };
 
+/**
+ * 清空全部本地会话与消息；配置、开关和同意记录不受影响。
+ */
   const handleClearHistory = async (): Promise<void> => {
     if (!userId) return;
     try {
@@ -485,6 +544,10 @@ export function AiChatPage(): React.JSX.Element {
     }
   };
 
+/**
+ * 保存隐私同意并刷新摘要。
+ * 同意记录按 userId + 说明版本保存，广播给其他标签页；保存失败时保持未同意状态。
+ */
   const handleAgree = async (): Promise<void> => {
     if (!userId) return;
     setConsentBusy(true);
@@ -504,6 +567,7 @@ export function AiChatPage(): React.JSX.Element {
     }
   };
 
+  // 记录用户是否仍跟随底部；距离底部超过阈值时显示“回到底部”按钮。
   const handleScroll = (): void => {
     const element = scrollRef.current;
     if (!element) return;
@@ -520,6 +584,7 @@ export function AiChatPage(): React.JSX.Element {
     setShowScrollDown(false);
   };
 
+  // 摘要或本机配置尚未就绪时先展示加载态，避免先渲染空对话再跳转。
   if (aiStatus !== 'ready' || (aiEnabled && !loaded)) {
     return (
       <div className="flex h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] items-center justify-center gap-2 text-sm text-text-muted sm:h-[calc(100dvh-2.75rem)]">
@@ -544,6 +609,7 @@ export function AiChatPage(): React.JSX.Element {
         : null;
   const composerDisabled = !consentAgreed || !isOnline || !settings || streaming;
 
+  // 主体为三段式：固定顶部、可滚动消息区、固定输入区；高度已扣除底栏/顶部导航。
   return (
     <div
       className="flex h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] flex-col sm:h-[calc(100dvh-2.75rem)]"
@@ -577,6 +643,7 @@ export function AiChatPage(): React.JSX.Element {
         </Button>
       </header>
 
+      {/* 离线、存储失败、未同意和会话超长等状态都在消息区上方常驻提示。 */}
       {!isOnline && (
         <p className="mx-4 mb-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">
           当前离线：可以查看历史，恢复网络后才能发送。
@@ -605,6 +672,7 @@ export function AiChatPage(): React.JSX.Element {
         </p>
       )}
 
+      {/* 消息区是唯一滚动容器；空状态、建议问题、消息与省略提示都在这里。 */}
       <div
         ref={scrollRef}
         onScroll={handleScroll}
@@ -720,6 +788,7 @@ export function AiChatPage(): React.JSX.Element {
           </button>
         )}
 
+        {/* 生成失败的错误卡片放在输入区上方，保留重试入口，不替换已生成内容。 */}
         {error && (
           <div role="alert" className="mb-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
             <p className="font-semibold">{error.title}</p>

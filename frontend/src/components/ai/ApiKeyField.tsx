@@ -6,11 +6,19 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 
 /** 保存后只展示掩码；完整值只在用户主动点击“显示”时临时进入输入框。 */
+/**
+ * 生成 Key 掩码：保留前 3 位与后 4 位。
+ * 长度不足时全部隐藏，避免短 Key 被反推出过多字符。
+ */
 export function maskApiKey(key: string): string {
   if (key.length <= 8) return '••••••••';
   return `${key.slice(0, 3)}****${key.slice(-4)}`;
 }
 
+/**
+ * API Key 输入属性。
+ * savedKey 存在且输入为空时表示沿用已保存的 Key。
+ */
 export interface ApiKeyFieldProps {
   value: string;
   onChange: (value: string) => void;
@@ -20,6 +28,10 @@ export interface ApiKeyFieldProps {
   disabled?: boolean;
 }
 
+/**
+ * API Key 输入框。
+ * 默认密码态，点击“显示”临时展示；完整值只在用户主动操作时进入输入框。
+ */
 export function ApiKeyField({
   value,
   onChange,

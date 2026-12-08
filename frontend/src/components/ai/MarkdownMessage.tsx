@@ -3,6 +3,10 @@
 import * as React from 'react';
 import { parseMarkdown, type MarkdownInline } from '@/lib/ai/markdown';
 
+/**
+ * 递归渲染行内节点。
+ * 所有文本都作为 React 文本节点输出，链接只使用解析阶段已校验过的 http(s) 地址。
+ */
 function InlineNodes({ nodes }: { nodes: MarkdownInline[] }): React.JSX.Element {
   return (
     <>
@@ -46,7 +50,7 @@ function InlineNodes({ nodes }: { nodes: MarkdownInline[] }): React.JSX.Element 
 }
 
 /**
- * 受限 Markdown 渲染。
+ * 受限 Markdown 消息渲染。
  *
  * 只渲染解析器产出的 AST；原始 HTML、脚本、内联事件和危险协议在执行前已被降级为文本，
  * 远程图片也不会生成 <img>，统一以链接形式展示。
@@ -57,6 +61,7 @@ export function MarkdownMessage({ content }: { content: string }): React.JSX.Ele
   return (
     <div className="space-y-2 break-words text-sm leading-relaxed">
       {blocks.map((block, index) => {
+        // 按块类型输出语义标签；标题降级为 h3/h4，避免消息气泡里出现页面级标题。
         switch (block.type) {
           case 'heading': {
             const Tag = block.level <= 2 ? 'h3' : 'h4';

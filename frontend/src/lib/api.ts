@@ -23,6 +23,7 @@ export interface HealthResponse {
 }
 
 export const api = axios.create({
+  // 兼容旧入口；与 userClient、SSE 保持同一 API 基址。
   baseURL: resolveApiBaseUrl(),
   timeout: 10000,
   withCredentials: true,

@@ -10,6 +10,7 @@ export interface ProfileEntry {
   label: string;
   description?: string;
   badge?: string;
+  /** 入口图标键；新增入口时同步 ICON_MAP，避免回退成默认用户图标。 */
   icon: 'user' | 'shield' | 'mail' | 'help' | 'palette' | 'database' | 'assistant';
   onClick: () => void;
 }

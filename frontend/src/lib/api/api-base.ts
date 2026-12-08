@@ -8,6 +8,12 @@
  */
 export const DEFAULT_API_BASE_URL = '/api';
 
+/**
+ * 解析 API 基址：
+ * - 缺省或空值回退到同源 /api；
+ * - 去掉末尾斜杠，避免拼出 //ai/chat；
+ * - Axios 与 SSE 必须共用本函数，否则本地开发会出现一个通、一个 404。
+ */
 export function resolveApiBaseUrl(
   value: string | undefined = process.env.NEXT_PUBLIC_API_URL,
 ): string {

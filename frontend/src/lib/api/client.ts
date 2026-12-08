@@ -27,6 +27,7 @@ export function shouldSkipAuthRefresh(
 
 export function createApiClient(options: ApiClientOptions): AxiosInstance {
   const client = axios.create({
+    // 与 SSE 共用同一基址；本地开发直连后端，生产走同源 /api。
     baseURL: resolveApiBaseUrl(),
     timeout: 10000,
     withCredentials: true,
@@ -35,6 +36,7 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
     },
   });
   const refreshClient = axios.create({
+    // 刷新请求也必须用同一基址，否则本地开发会把 refresh 打到 Next。
     baseURL: resolveApiBaseUrl(),
     timeout: 10000,
     withCredentials: true,

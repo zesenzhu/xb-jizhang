@@ -1,3 +1,5 @@
+// Base URL 归一：协议、本机 http、路径补全、拒绝账号密码/查询串/片段。
+
 import assert from 'node:assert/strict';
 import {
   normalizeBaseUrl,

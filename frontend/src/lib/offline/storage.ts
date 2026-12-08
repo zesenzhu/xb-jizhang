@@ -107,6 +107,7 @@ interface OfflineDatabase extends DBSchema {
       'by-user': string;
     };
   };
+  // 第七期 AI：配置、同意、会话、消息四个仓库；只新增，不改既有仓库结构。
   'ai-settings': {
     key: string;
     value: AiSettingsRecord;
@@ -187,6 +188,7 @@ function getDatabase(): Promise<IDBPDatabase<OfflineDatabase>> {
         const store = database.createObjectStore('cache-metadata', { keyPath: 'cacheKey' });
         store.createIndex('by-user', 'userId');
       }
+      // 第七期 AI 仓库：只做增量创建，旧版本数据库升级时不影响既有数据。
       if (!database.objectStoreNames.contains('ai-settings')) {
         database.createObjectStore('ai-settings', { keyPath: 'userId' });
       }
@@ -207,6 +209,10 @@ function getDatabase(): Promise<IDBPDatabase<OfflineDatabase>> {
 }
 
 /** 仅供同级存储模块复用；页面、Hook 和 API 层不得直接调用。 */
+/**
+ * 供同级存储模块复用（AI 存储），页面、Hook 和 API 层不得直接调用。
+ * 统一从这里拿连接，保证只有一处 IndexedDB 初始化与迁移。
+ */
 export function getLocalDatabase(): Promise<IDBPDatabase<OfflineDatabase>> {
   return getDatabase();
 }
