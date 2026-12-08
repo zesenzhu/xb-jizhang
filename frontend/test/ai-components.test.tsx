@@ -47,4 +47,25 @@ assert.match(imageMarkup, /href="https:\/\/example\.com\/cat\.png"/);
 assert.match(imageMarkup, /rel="noopener noreferrer"/);
 assert.match(imageMarkup, /target="_blank"/);
 
+// 表格、任务列表、分隔线和代码复制按钮按结构渲染。
+const richMarkup = renderToStaticMarkup(
+  React.createElement(MarkdownMessage, {
+    content:
+      '| 项目 | 金额 |\n| --- | ---: |\n| 早餐 | 12.50 |\n\n- [x] 已记账\n- [ ] 待补备注\n\n---\n\n```js\nconst a = 1;\n```',
+  }),
+);
+assert.match(richMarkup, /<table[^>]*>/);
+assert.match(richMarkup, /text-right/);
+assert.match(richMarkup, /type="checkbox"/);
+assert.match(richMarkup, /<hr[^>]*>/);
+assert.match(richMarkup, /aria-label="复制代码"/);
+assert.match(richMarkup, /<pre[^>]*>/);
+assert.match(richMarkup, />JS</i);
+
+// 裸链接也会生成安全锚点。
+const autolinkMarkup = renderToStaticMarkup(
+  React.createElement(MarkdownMessage, { content: '参考 https://example.com/a' }),
+);
+assert.match(autolinkMarkup, /href="https:\/\/example\.com\/a"/);
+
 console.log('ai markdown component passed');
