@@ -6,6 +6,7 @@ import { MarkdownMessage } from '@/components/ai/MarkdownMessage';
 import { copyText } from '@/lib/clipboard';
 import type { ChatMessage } from '@/lib/ai/chat-message';
 import type { PopoverAnchor } from '@/lib/ai/popover-position';
+import { triggerHaptic } from '@/lib/haptics';
 import { cn } from '@/lib/utils';
 
 export interface AiMessageBubbleProps {
@@ -51,26 +52,34 @@ export function AiMessageBubble({
   const copyTimerRef = React.useRef<number | null>(null);
   const longPressTimerRef = React.useRef<number | null>(null);
   const pressOriginRef = React.useRef<{ x: number; y: number } | null>(null);
+  // 长按后松手可能补发 click（例如链接），需要吞掉这一次点击。
+  const suppressClickRef = React.useRef(false);
+  const suppressTimerRef = React.useRef<number | null>(null);
   const bubbleRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+      if (suppressTimerRef.current !== null) window.clearTimeout(suppressTimerRef.current);
     };
   }, []);
 
-  /** 用气泡在视口中的位置作为操作浮层的锚点。 */
-  const openActions = (): void => {
+  /**
+   * 打开操作浮层。
+   * 触摸/鼠标使用触点坐标，让菜单贴着手指出现；键盘操作退回气泡中心。
+   */
+  const openActions = (origin?: { x: number; y: number }): void => {
+    if (origin) {
+      onOpenActions(message, origin);
+      return;
+    }
     const element = bubbleRef.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
     onOpenActions(message, {
-      top: rect.top,
-      bottom: rect.bottom,
-      left: rect.left,
-      right: rect.right,
-      width: rect.width,
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
     });
   };
 
@@ -85,13 +94,20 @@ export function AiMessageBubble({
   /** 触摸长按 450ms 打开面板；从链接/按钮上开始的手势不拦截。 */
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (event.pointerType === 'mouse') return;
-    if (event.target instanceof Element && event.target.closest('a,button')) return;
+    if (event.target instanceof Element && event.target.closest('button')) return;
     clearLongPress();
     pressOriginRef.current = { x: event.clientX, y: event.clientY };
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTimerRef.current = null;
-      navigator.vibrate?.(10);
-      openActions();
+      suppressClickRef.current = true;
+      if (suppressTimerRef.current !== null) window.clearTimeout(suppressTimerRef.current);
+      suppressTimerRef.current = window.setTimeout(() => {
+        suppressClickRef.current = false;
+        suppressTimerRef.current = null;
+      }, 600);
+      triggerHaptic(10);
+      const origin = pressOriginRef.current;
+      if (origin) openActions(origin);
     }, LONG_PRESS_MS);
   };
 
@@ -102,9 +118,17 @@ export function AiMessageBubble({
     if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10) clearLongPress();
   };
 
+  /** 长按打开浮层后吞掉一次 click，避免顺带打开链接或触发按钮。 */
+  const handleClickCapture = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (!suppressClickRef.current) return;
+    suppressClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
     event.preventDefault();
-    openActions();
+    openActions({ x: event.clientX, y: event.clientY });
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
@@ -137,12 +161,13 @@ export function AiMessageBubble({
         onPointerUp={clearLongPress}
         onPointerCancel={clearLongPress}
         onPointerLeave={clearLongPress}
+        onClickCapture={handleClickCapture}
         onContextMenu={handleContextMenu}
         onKeyDown={handleKeyDown}
         aria-label={isUser ? '我的消息，长按打开操作' : '助手消息，长按打开操作'}
         aria-haspopup="menu"
         className={cn(
-          'max-w-[88%] select-none rounded-2xl px-3.5 py-2.5 outline-none',
+          'ai-message-bubble max-w-[88%] select-none rounded-2xl px-3.5 py-2.5 outline-none',
           'focus-visible:ring-2 focus-visible:ring-primary/40',
           isUser
             ? 'rounded-br-md bg-primary text-sm text-white'

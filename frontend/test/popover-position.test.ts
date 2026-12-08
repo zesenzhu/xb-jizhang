@@ -1,28 +1,32 @@
-// 消息操作浮层：优先上方、空间不足翻转下方，并钳制在视口内。
+// 消息操作浮层：按触点定位，优先上方、空间不足翻转下方，并钳制在视口内。
 import assert from 'node:assert/strict';
 import { computePopoverPosition } from '../src/lib/ai/popover-position';
 
-const anchor = { top: 500, bottom: 560, left: 200, right: 400, width: 200 };
-
 assert.deepEqual(
-  computePopoverPosition(anchor, 390, 800, 176, 168, 8),
-  { top: 324, left: 206, placement: 'above' },
+  computePopoverPosition({ x: 300, y: 500 }, 390, 800, 176, 120, 8),
+  { top: 372, left: 206, placement: 'above' },
 );
 
-// 上方空间不足时翻到下方。
+// 触点靠近顶部时翻到下方。
 assert.deepEqual(
-  computePopoverPosition({ ...anchor, top: 60, bottom: 120 }, 390, 800),
-  { top: 128, left: 206, placement: 'below' },
+  computePopoverPosition({ x: 300, y: 60 }, 390, 800, 176, 120, 8),
+  { top: 68, left: 206, placement: 'below' },
 );
 
 // 靠右/靠左时水平内收。
 assert.deepEqual(
-  computePopoverPosition({ ...anchor, left: 360, right: 380, width: 20 }, 390, 800),
-  { top: 324, left: 206, placement: 'above' },
+  computePopoverPosition({ x: 380, y: 500 }, 390, 800, 176, 120, 8),
+  { top: 372, left: 206, placement: 'above' },
 );
-assert.deepEqual(
-  computePopoverPosition({ ...anchor, left: 0, right: 20, width: 20 }, 390, 800).left,
+assert.equal(
+  computePopoverPosition({ x: 0, y: 500 }, 390, 800, 176, 120, 8).left,
   8,
+);
+
+// 触点靠近底部且上方也放不下时，仍要收在视口内。
+assert.equal(
+  computePopoverPosition({ x: 200, y: 790 }, 390, 800, 176, 120, 8).top,
+  662,
 );
 
 console.log('popover position passed');

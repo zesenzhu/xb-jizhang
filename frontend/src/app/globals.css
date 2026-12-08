@@ -192,3 +192,19 @@ button {
  * 本项目不改字号，改由 layout.tsx 的 viewport `maximumScale: 1` 抑制这次自动缩放，
  * 避免为了绕开系统行为破坏既有排版。
  */
+
+/*
+ * AI 消息气泡：禁掉 iOS 原生长按菜单、文本选择和放大镜，
+ * 长按交给应用自己的操作浮层；需要选字时走“选择文本”面板。
+ */
+.ai-message-bubble {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: pan-y;
+}
+
+.ai-message-bubble a {
+  -webkit-touch-callout: none;
+}
