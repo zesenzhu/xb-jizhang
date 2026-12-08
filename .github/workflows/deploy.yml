@@ -218,6 +218,7 @@ jobs:
           CORS_ORIGINS: ${{ vars.CORS_ORIGINS || 'https://jizhang.xiaobao.work' }}
           BACKEND_PORT: ${{ vars.BACKEND_PORT || '8091' }}
           FRONTEND_PORT: ${{ vars.FRONTEND_PORT || '8090' }}
+          AI_PROXY_ENABLED: ${{ vars.AI_PROXY_ENABLED || 'true' }}
           ATTACHMENT_ENABLED: ${{ vars.ATTACHMENT_ENABLED || 'false' }}
           OBJECT_STORAGE_PROVIDER: ${{ vars.OBJECT_STORAGE_PROVIDER || 'aliyun-oss' }}
           OSS_REGION: ${{ vars.OSS_REGION || '' }}
@@ -241,6 +242,14 @@ jobs:
           : "${DB_PASSWORD:?GitHub Environment 缺少 DB_PASSWORD}"
           : "${JWT_ACCESS_SECRET:?GitHub Environment 缺少 JWT_ACCESS_SECRET}"
           : "${JWT_ADMIN_ACCESS_SECRET:?GitHub Environment 缺少 JWT_ADMIN_ACCESS_SECRET}"
+          case "$AI_PROXY_ENABLED" in
+            true) ;;
+            false) ;;
+            *)
+              echo "AI_PROXY_ENABLED 必须是 true 或 false" >&2
+              exit 1
+              ;;
+          esac
           case "$ATTACHMENT_ENABLED" in
             false) ;;
             true)
@@ -287,6 +296,7 @@ jobs:
             printf 'CORS_ORIGINS=%s\n' "$CORS_ORIGINS"
             printf 'BACKEND_PORT=%s\n' "$BACKEND_PORT"
             printf 'FRONTEND_PORT=%s\n' "$FRONTEND_PORT"
+            printf 'AI_PROXY_ENABLED=%s\n' "$AI_PROXY_ENABLED"
             printf 'ATTACHMENT_ENABLED=%s\n' "$ATTACHMENT_ENABLED"
             printf 'OBJECT_STORAGE_PROVIDER=%s\n' "$OBJECT_STORAGE_PROVIDER"
             printf 'OSS_REGION=%s\n' "$OSS_REGION"
