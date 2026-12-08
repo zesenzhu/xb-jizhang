@@ -2,7 +2,7 @@
 title: AI 助手
 type: ui
 status: implemented
-version: 0.5
+version: 0.6
 owner: 小宝
 updatedAt: 2026-12-08
 related:
@@ -203,10 +203,10 @@ SSE 事件（`text/event-stream`）：
 
 | 入口 | 行为 |
 | --- | --- |
-| 长按消息 | 触摸停留 450ms 打开操作面板；移动超过 10px 取消，避免和滚动冲突 |
-| 桌面 | 右键消息打开同一面板；键盘 Shift+F10 或 ContextMenu 键等效 |
-| 用户消息面板 | 修改、复制、选择文本 |
-| 助手消息面板 | 复制、选择文本、重新生成 |
+| 长按消息 | 触摸停留 450ms 打开锚定气泡的操作浮层；移动超过 10px 取消，避免和滚动冲突 |
+| 桌面 | 右键消息打开同一浮层；键盘 Shift+F10 或 ContextMenu 键等效 |
+| 用户消息浮层 | 修改、复制、选择文本 |
+| 助手消息浮层 | 复制、选择文本、重新生成 |
 | 助手常驻复制 | 气泡左下方固定显示「复制」，不依赖长按；复制成功后短暂显示「已复制」 |
 | 修改用户消息 | 二次确认后删除该消息之后的对话，用新文本重新生成；生成中禁用 |
 | 重新生成 | 二次确认后删除该回答及其后的对话，重新请求；生成中禁用 |
@@ -297,7 +297,7 @@ SSE 事件（`text/event-stream`）：
 | `AiChatPage` | 新建 | 对话容器、守卫、滚动与生成态 |
 | `AiMessageList` | 新建 | 空状态、消息、错误气泡 |
 | `AiMessageBubble` | 新建 | 消息气泡、长按/右键、助手常驻复制 |
-| `AiMessageActionSheet` | 新建 | 修改/复制/选择文本/重新生成操作面板 |
+| `AiMessageActionPopover` | 新建 | 锚定气泡的修改/复制/选择文本/重新生成浮层 |
 | `AiTextSelectionSheet` | 新建 | 只读全文、全选与复制 |
 | `AiEditMessageSheet` | 新建 | 修改用户消息并重新生成 |
 | `MarkdownMessage` | 新建 | 受限 Markdown 安全渲染 |

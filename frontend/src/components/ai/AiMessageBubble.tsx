@@ -5,6 +5,7 @@ import { Check, Copy, Loader2, RotateCcw } from 'lucide-react';
 import { MarkdownMessage } from '@/components/ai/MarkdownMessage';
 import { copyText } from '@/lib/clipboard';
 import type { ChatMessage } from '@/lib/ai/chat-message';
+import type { PopoverAnchor } from '@/lib/ai/popover-position';
 import { cn } from '@/lib/utils';
 
 export interface AiMessageBubbleProps {
@@ -12,7 +13,7 @@ export interface AiMessageBubbleProps {
   isLast: boolean;
   streaming: boolean;
   /** 长按、右键或键盘打开消息操作面板。 */
-  onOpenActions: (message: ChatMessage) => void;
+  onOpenActions: (message: ChatMessage, anchor: PopoverAnchor) => void;
   /** 最后一条失败消息的快捷重试。 */
   onRetry: () => void;
 }
@@ -50,6 +51,7 @@ export function AiMessageBubble({
   const copyTimerRef = React.useRef<number | null>(null);
   const longPressTimerRef = React.useRef<number | null>(null);
   const pressOriginRef = React.useRef<{ x: number; y: number } | null>(null);
+  const bubbleRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
     return () => {
@@ -57,6 +59,20 @@ export function AiMessageBubble({
       if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
     };
   }, []);
+
+  /** 用气泡在视口中的位置作为操作浮层的锚点。 */
+  const openActions = (): void => {
+    const element = bubbleRef.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    onOpenActions(message, {
+      top: rect.top,
+      bottom: rect.bottom,
+      left: rect.left,
+      right: rect.right,
+      width: rect.width,
+    });
+  };
 
   const clearLongPress = (): void => {
     if (longPressTimerRef.current !== null) {
@@ -75,7 +91,7 @@ export function AiMessageBubble({
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTimerRef.current = null;
       navigator.vibrate?.(10);
-      onOpenActions(message);
+      openActions();
     }, LONG_PRESS_MS);
   };
 
@@ -88,13 +104,13 @@ export function AiMessageBubble({
 
   const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
     event.preventDefault();
-    onOpenActions(message);
+    openActions();
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault();
-      onOpenActions(message);
+      openActions();
     }
   };
 
@@ -114,6 +130,7 @@ export function AiMessageBubble({
   return (
     <div className={cn('flex flex-col', isUser ? 'items-end' : 'items-start')}>
       <div
+        ref={bubbleRef}
         tabIndex={0}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

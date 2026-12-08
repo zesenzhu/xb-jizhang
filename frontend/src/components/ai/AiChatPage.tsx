@@ -7,7 +7,7 @@ import { AiComposer } from '@/components/ai/AiComposer';
 import { AiConsentSheet } from '@/components/ai/AiConsentSheet';
 import { AiHistorySheet } from '@/components/ai/AiHistorySheet';
 import { AiEditMessageSheet } from '@/components/ai/AiEditMessageSheet';
-import { AiMessageActionSheet } from '@/components/ai/AiMessageActionSheet';
+import { AiMessageActionPopover } from '@/components/ai/AiMessageActionPopover';
 import { AiMessageBubble } from '@/components/ai/AiMessageBubble';
 import { AiTextSelectionSheet } from '@/components/ai/AiTextSelectionSheet';
 import { Button } from '@/components/ui/button';
@@ -55,6 +55,7 @@ import { useUserAuthStore } from '@/store/userAuthStore';
 import { notifyUserSessionExpired } from '@/lib/api/user-client';
 import { copyText } from '@/lib/clipboard';
 import type { ChatMessage } from '@/lib/ai/chat-message';
+import type { PopoverAnchor } from '@/lib/ai/popover-position';
 import { cn } from '@/lib/utils';
 
 /**
@@ -122,6 +123,7 @@ export function AiChatPage(): React.JSX.Element {
   const [showScrollDown, setShowScrollDown] = React.useState(false);
   // 消息操作：操作面板、选择文本面板、修改面板各自独立，关闭时清空目标。
   const [actionTarget, setActionTarget] = React.useState<ChatMessage | null>(null);
+  const [actionAnchor, setActionAnchor] = React.useState<PopoverAnchor | null>(null);
   const [selectionTarget, setSelectionTarget] = React.useState<ChatMessage | null>(null);
   const [editTarget, setEditTarget] = React.useState<ChatMessage | null>(null);
 
@@ -642,7 +644,18 @@ export function AiChatPage(): React.JSX.Element {
     await runGeneration(context, sessionRecord);
   };
 
-/** 长按/右键打开操作面板后的复制动作；不改变会话内容。 */
+/** 长按/右键打开操作浮层，记录消息和气泡在视口中的位置。 */
+  const handleOpenActions = (message: ChatMessage, anchor: PopoverAnchor): void => {
+    setActionTarget(message);
+    setActionAnchor(anchor);
+  };
+
+  const closeActions = (): void => {
+    setActionTarget(null);
+    setActionAnchor(null);
+  };
+
+/** 长按/右键打开操作浮层后的复制动作；不改变会话内容。 */
   const handleActionCopy = async (): Promise<void> => {
     if (actionTarget) await copyText(actionTarget.content);
   };
@@ -822,7 +835,7 @@ export function AiChatPage(): React.JSX.Element {
               message={message}
               isLast={message.id === messages[messages.length - 1]?.id}
               streaming={streaming}
-              onOpenActions={setActionTarget}
+              onOpenActions={handleOpenActions}
               onRetry={handleRetry}
             />
           ))
@@ -891,22 +904,30 @@ export function AiChatPage(): React.JSX.Element {
         onClearAll={handleClearHistory}
       />
 
-      <AiMessageActionSheet
-        open={actionTarget !== null}
-        role={actionTarget?.role ?? 'user'}
-        streaming={streaming}
-        onClose={() => setActionTarget(null)}
-        onCopy={() => void handleActionCopy()}
-        onSelectText={() => {
-          if (actionTarget) setSelectionTarget(actionTarget);
-        }}
-        onEdit={() => {
-          if (actionTarget) setEditTarget(actionTarget);
-        }}
-        onRegenerate={() => {
-          if (actionTarget) void handleRegenerate(actionTarget);
-        }}
-      />
+      {actionTarget && actionAnchor && (
+        <AiMessageActionPopover
+          anchor={actionAnchor}
+          role={actionTarget.role}
+          streaming={streaming}
+          onClose={closeActions}
+          onCopy={() => void handleActionCopy()}
+          onSelectText={() => {
+            const target = actionTarget;
+            closeActions();
+            if (target) setSelectionTarget(target);
+          }}
+          onEdit={() => {
+            const target = actionTarget;
+            closeActions();
+            if (target) setEditTarget(target);
+          }}
+          onRegenerate={() => {
+            const target = actionTarget;
+            closeActions();
+            if (target) void handleRegenerate(target);
+          }}
+        />
+      )}
       <AiTextSelectionSheet
         open={selectionTarget !== null}
         text={selectionTarget?.content ?? ''}
