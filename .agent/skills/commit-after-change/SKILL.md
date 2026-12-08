@@ -17,7 +17,9 @@ description: Use when the user requests a commit after a completed change or the
 
 1. 执行 `git status --short --branch`，确认当前分支和工作区状态。
 2. 检查 `git diff` 和未跟踪文件，识别无关改动、密钥、`.env`、构建产物和本地数据库文件。
-3. 根据变更范围运行验证。默认优先执行：
+3. 若本次涉及需求规则、接口/数据/部署或页面行为/性能优化，确认功能所属期的 `优化记录.md` 已更新并关联 `Refs: O-XX-NN`；纯注释、错别字或无行为影响的样式调整可豁免并说明原因。
+
+4. 根据变更范围运行验证。默认优先执行：
 
    ```bash
    pnpm typecheck
@@ -27,8 +29,8 @@ description: Use when the user requests a commit after a completed change or the
 
    纯文档或技能变更至少执行 `git diff --check`，并运行适用的文档/技能校验。
 
-4. 只使用明确文件路径暂存本次变更，不使用未经检查的 `git add -A`。
-5. 暂存后必须检查：
+5. 只使用明确文件路径暂存本次变更，不使用未经检查的 `git add -A`。
+6. 暂存后必须检查：
 
    ```bash
    git diff --cached --check
@@ -36,7 +38,7 @@ description: Use when the user requests a commit after a completed change or the
    git diff --cached --stat
    ```
 
-6. 使用 `commit-convention` 生成中文 Conventional Commit：标题说明做了什么，正文说明背景、行为变化与影响、兼容与风险、验证结果；不要只列文件或复述 diff。
+7. 使用 `commit-convention` 生成中文 Conventional Commit：标题说明做了什么，正文说明背景、行为变化与影响、兼容与风险、验证结果；不要只列文件或复述 diff。
 
 ## 必须停止提交的情况
 
@@ -44,6 +46,7 @@ description: Use when the user requests a commit after a completed change or the
 - 无法区分本次改动和用户既有改动；
 - 暂存区包含密钥、环境配置、构建产物、本地数据或未授权文件；
 - `git diff --cached --check` 失败；
+- 行为/需求变更缺少对应期优化记录，或记录与暂存 diff 不一致；
 - 提交钩子修改了工作区但修改内容未经重新检查；
 - 需要 push、强制覆盖、改写历史或解决合并冲突，而用户没有明确授权。
 
