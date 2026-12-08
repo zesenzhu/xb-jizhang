@@ -57,10 +57,22 @@ description: Use when the user requests a commit after a completed change or the
 
 ## 提交后交付
 
-提交后执行 `git status --short --branch` 和 `git log -1 --oneline --decorate`，向用户报告：
+提交后执行 `git status --short --branch`、`git log -1 --oneline --decorate` 和 `git show -s --format=%B HEAD`，并在回复中**原样展示完整提交信息**（标题、正文、footer），再补充：
 
-- commit hash 和提交标题；
 - 这次改动的背景、主要行为变化和影响范围（与提交正文一致）；
 - 实际提交的文件范围和验证命令、结果；
 - 兼容性、迁移或回滚注意事项；
 - 是否存在未提交改动、未执行检查或未推送状态。
+
+回复建议顺序：
+
+```text
+已提交 <hash>。
+
+<完整提交信息，代码块原样展示>
+
+验证：……
+工作区：……
+```
+
+不得只给 hash 或一句话摘要；用户应当无需再执行 `git log` 就能看到完整提交说明。
