@@ -558,18 +558,35 @@ export class TransactionService {
     const pageSize = Math.min(100, Math.max(1, query.pageSize));
     const occurredAt = this.buildDateRange(query.from, query.to);
     const keyword = query.keyword?.trim();
-    const keywordCondition: Prisma.TransactionWhereInput | undefined = keyword
-      ? {
-          OR: [
-            { title: { contains: keyword, mode: 'insensitive' } },
-            { note: { contains: keyword, mode: 'insensitive' } },
-          ],
-        }
-      : undefined;
+    const keywordConditions: Prisma.TransactionWhereInput[] = keyword
+      ? [{ title: { contains: keyword, mode: 'insensitive' } }]
+      : [];
+    if (keyword && query.searchNotes !== false) {
+      keywordConditions.push({
+        note: { contains: keyword, mode: 'insensitive' },
+      });
+    }
+    const keywordCondition: Prisma.TransactionWhereInput | undefined =
+      keywordConditions.length > 0 ? { OR: keywordConditions } : undefined;
+    const amountCondition: Prisma.IntFilter | undefined =
+      query.minAmountCents !== undefined || query.maxAmountCents !== undefined
+        ? {
+            ...(query.minAmountCents === undefined
+              ? {}
+              : { gte: query.minAmountCents }),
+            ...(query.maxAmountCents === undefined
+              ? {}
+              : { lte: query.maxAmountCents }),
+          }
+        : undefined;
     const where: Prisma.TransactionWhereInput = {
       ledgerId,
       deletedAt: null,
-      ...(query.type === undefined ? {} : { type: query.type }),
+      ...(query.type === undefined
+        ? query.excludeTransfers === true
+          ? { type: { in: ['EXPENSE', 'INCOME'] } }
+          : {}
+        : { type: query.type }),
       ...(query.uncategorized === true
         ? { categoryId: null }
         : query.categoryId === undefined
@@ -587,6 +604,7 @@ export class TransactionService {
       ...(query.payerId === undefined ? {} : { payerId: query.payerId }),
       ...(query.createdById === undefined ? {} : { createdById: query.createdById }),
       ...(occurredAt === undefined ? {} : { occurredAt }),
+      ...(amountCondition === undefined ? {} : { amountCents: amountCondition }),
       AND: [
         {
           OR: [

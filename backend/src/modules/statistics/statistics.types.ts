@@ -30,6 +30,8 @@ export interface StatisticsQuery extends StatisticsDateRangeQuery {
   payerId?: string;
   createdById?: string;
   keyword?: string;
+  /** 内部 AI 工具使用：false 时关键词只匹配标题，不匹配备注。 */
+  searchNotes?: boolean;
   metric?: StatisticsTrendMetric;
   categoryLevel?: 'ROOT' | 'CHILD';
   sortBy?: 'AMOUNT' | 'PERCENTAGE';

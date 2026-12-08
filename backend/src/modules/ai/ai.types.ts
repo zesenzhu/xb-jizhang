@@ -23,6 +23,43 @@ export interface AiChatMessageInput {
 /** 流式对话输入；messages 最后一条必须是 user。 */
 export interface AiChatInput extends AiModelInput {
   messages: AiChatMessageInput[];
+  /** 第八期：是否启用账本只读工具；缺省为通用对话。 */
+  dataAccess?: boolean;
+  /** 第八期：数据模式绑定的账本，仅服务端用于权限校验，不进入模型上下文。 */
+  ledgerId?: string;
+  /** 第八期：是否允许备注进入工具结果和关键词检索。 */
+  includeNotes?: boolean;
+}
+
+/** 数据模式加载后的账本上下文；id 不进入模型上下文。 */
+export interface AiLedgerContext {
+  id: string;
+  name: string;
+  currency: string;
+  timezone: string;
+  role: 'OWNER' | 'EDITOR' | 'VIEWER';
+  today: string;
+  currentMonth: { fromDate: string; toDate: string };
+}
+
+/** 前端可跳转的数据引用；由服务端工具结果生成，模型不可修改。 */
+export interface AiCitation {
+  id: string;
+  label: string;
+  ledgerId: string;
+  target: 'transactions' | 'transaction';
+  filters: {
+    startAt: string | null;
+    endAt: string | null;
+    type: 'EXPENSE' | 'INCOME' | null;
+    categoryId: string | null;
+    categoryRootId: string | null;
+    uncategorized: boolean | null;
+    accountId: string | null;
+    payerId: string | null;
+    keyword: string | null;
+  };
+  transactionId: string | null;
 }
 
 /** DNS 解析得到的单个地址；family 只允许 IPv4/IPv6。 */
@@ -46,7 +83,7 @@ export interface AiResolvedTarget {
 }
 
 /** 限流桶；三者独立计数，避免测试连接挤占对话额度。 */
-export type AiRateLimitBucket = 'models' | 'test' | 'chat';
+export type AiRateLimitBucket = 'models' | 'test' | 'chat' | 'tools';
 
 /** 测试连接的实际验证方式：模型列表命中或最小对话探测。 */
 export type AiCheckedBy = 'models' | 'chat';

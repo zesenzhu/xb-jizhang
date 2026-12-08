@@ -19,6 +19,7 @@ interface NormalizedStatisticsFilters {
   payerId?: string;
   createdById?: string;
   keyword?: string;
+  searchNotes?: boolean;
 }
 
 function normalizeFilters(query: StatisticsQuery): NormalizedStatisticsFilters {
@@ -45,6 +46,7 @@ function normalizeFilters(query: StatisticsQuery): NormalizedStatisticsFilters {
     ...(query.payerId === undefined ? {} : { payerId: query.payerId }),
     ...(query.createdById === undefined ? {} : { createdById: query.createdById }),
     ...(keyword ? { keyword } : {}),
+    ...(query.searchNotes === false ? { searchNotes: false } : {}),
   };
 }
 
@@ -86,12 +88,15 @@ export function buildStatisticsWhere(
     });
   }
   if (filters.keyword !== undefined) {
-    and.push({
-      OR: [
-        { title: { contains: filters.keyword, mode: 'insensitive' } },
-        { note: { contains: filters.keyword, mode: 'insensitive' } },
-      ],
-    });
+    const keywordConditions: Prisma.TransactionWhereInput[] = [
+      { title: { contains: filters.keyword, mode: 'insensitive' } },
+    ];
+    if (filters.searchNotes !== false) {
+      keywordConditions.push({
+        note: { contains: filters.keyword, mode: 'insensitive' },
+      });
+    }
+    and.push({ OR: keywordConditions });
   }
 
   return {

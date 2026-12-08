@@ -17,6 +17,8 @@ export interface AiUpstreamErrorInput {
   body?: unknown;
   retryAfter?: string | string[] | null;
   context: AiUpstreamContext;
+  /** 数据模式请求：用于识别模型不支持 tools 的 400/422。 */
+  toolMode?: boolean;
   /** 仅用于从上游文案中抹掉 Key，不能写入日志或响应。 */
   secret?: string;
 }
@@ -64,6 +66,16 @@ function isRateLimited(info: UpstreamErrorInfo): boolean {
 }
 
 /** 兼容 model_not_found 等错误码，以及只给自然语言 message 的网关。 */
+function isToolsUnsupported(info: UpstreamErrorInfo): boolean {
+  const haystack = errorHaystack(info);
+  return (
+    (haystack.includes('tool') || haystack.includes('function calling')) &&
+    (haystack.includes('not support') ||
+      haystack.includes('unsupported') ||
+      haystack.includes('does not support'))
+  );
+}
+
 function isModelNotFound(info: UpstreamErrorInfo): boolean {
   const haystack = errorHaystack(info);
   if (haystack.includes('model_not_found') || haystack.includes('model_not_supported')) {
@@ -181,6 +193,13 @@ export function mapUpstreamError(input: AiUpstreamErrorInput): AiProxyException 
     return createAiError(AI_ERROR_CODES.UPSTREAM_UNAVAILABLE);
   }
   if (input.status >= 400) {
+    if (
+      input.toolMode &&
+      (input.status === 400 || input.status === 422) &&
+      isToolsUnsupported(info)
+    ) {
+      return createAiError(AI_ERROR_CODES.MODEL_TOOLS_UNSUPPORTED);
+    }
     if (isModelNotFound(info)) {
       return createAiError(AI_ERROR_CODES.MODEL_NOT_FOUND);
     }

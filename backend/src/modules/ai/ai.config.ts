@@ -53,10 +53,19 @@ export class AiConfig {
   readonly chatMaxBytes: number;
   readonly sseEventMaxBytes: number;
   readonly heartbeatMs: number;
+  readonly toolMaxCalls: number;
+  readonly toolMaxRounds: number;
+  readonly toolMaxResultBytes: number;
+  readonly toolTimeoutMs: number;
+  readonly toolRateLimitPerMinute: number;
+  readonly toolSearchLimit: number;
+  readonly toolMaxCitations: number;
+  readonly toolMaxPoints: number;
   readonly rateLimit: {
     readonly chatPerMinute: number;
     readonly modelsPerMinute: number;
     readonly testPerMinute: number;
+    readonly toolCallsPerMinute: number;
   };
 
   constructor(config: ConfigService) {
@@ -80,11 +89,20 @@ export class AiConfig {
     this.chatMaxBytes = readPositiveInt(config, 'AI_CHAT_MAX_BYTES', 4_194_304, 1_024, 67_108_864);
     this.sseEventMaxBytes = readPositiveInt(config, 'AI_SSE_EVENT_MAX_BYTES', 1_048_576, 1_024, 16_777_216);
     this.heartbeatMs = readPositiveInt(config, 'AI_SSE_HEARTBEAT_MS', 15_000, 1_000, 60_000);
+    this.toolMaxCalls = readPositiveInt(config, 'AI_TOOL_MAX_CALLS', 6, 1, 20);
+    this.toolMaxRounds = readPositiveInt(config, 'AI_TOOL_MAX_ROUNDS', 3, 1, 10);
+    this.toolMaxResultBytes = readPositiveInt(config, 'AI_TOOL_MAX_RESULT_BYTES', 32_768, 1_024, 1_048_576);
+    this.toolTimeoutMs = readPositiveInt(config, 'AI_TOOL_TIMEOUT_MS', 8_000, 500, 120_000);
+    this.toolRateLimitPerMinute = readPositiveInt(config, 'AI_TOOL_RATE_LIMIT_PER_MINUTE', 60, 1, 1_000);
+    this.toolSearchLimit = readPositiveInt(config, 'AI_TOOL_SEARCH_LIMIT', 20, 1, 50);
+    this.toolMaxCitations = readPositiveInt(config, 'AI_TOOL_MAX_CITATIONS', 10, 1, 50);
+    this.toolMaxPoints = readPositiveInt(config, 'AI_TOOL_MAX_POINTS', 60, 1, 200);
     // 三个接口独立限额；对话最贵，模型列表可稍宽松。
     this.rateLimit = {
       chatPerMinute: readPositiveInt(config, 'AI_RATE_LIMIT_CHAT_PER_MINUTE', 20, 1, 1_000),
       modelsPerMinute: readPositiveInt(config, 'AI_RATE_LIMIT_MODELS_PER_MINUTE', 30, 1, 1_000),
       testPerMinute: readPositiveInt(config, 'AI_RATE_LIMIT_TEST_PER_MINUTE', 20, 1, 1_000),
+      toolCallsPerMinute: readPositiveInt(config, 'AI_TOOL_RATE_LIMIT_PER_MINUTE', 60, 1, 1_000),
     };
   }
 }

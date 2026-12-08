@@ -5,6 +5,9 @@ import { AI_ERROR_CODES } from './ai.constants';
 import { AiProxyException } from './ai.errors';
 import { AiRateLimitService } from './ai-rate-limit.service';
 import { AiService } from './ai.service';
+import { AiSseWriter } from './ai-sse.writer';
+import { AiLedgerContextService } from './ai-ledger-context.service';
+import { AiToolChatService } from './ai-tool-chat.service';
 import type { AiChatInput, AiResolvedTarget } from './ai.types';
 import {
   AiUpstreamClient,
@@ -141,13 +144,18 @@ function createService(configOverrides: Partial<AiConfig> = {}) {
   } as unknown as AiUrlPolicy;
   const upstream = { open: jest.fn() } as unknown as AiUpstreamClient;
   const rateLimit = { consume: jest.fn() } as unknown as AiRateLimitService;
+  const ledgerContext = { load: jest.fn() } as unknown as AiLedgerContextService;
+  const toolChat = { stream: jest.fn() } as unknown as AiToolChatService;
   const service = new AiService(
     config,
     urlPolicy,
     upstream,
     rateLimit,
+    new AiSseWriter(),
+    ledgerContext,
+    toolChat,
   );
-  return { service, urlPolicy, upstream, rateLimit, config };
+  return { service, urlPolicy, upstream, rateLimit, config, ledgerContext, toolChat };
 }
 
 const baseChat: AiChatInput = {
@@ -325,6 +333,84 @@ describe('AiService.testConnection', () => {
     await expect(service.testConnection('user-1', input)).rejects.toMatchObject({
       code: AI_ERROR_CODES.EMPTY_RESPONSE,
     });
+  });
+});
+
+describe('AiService 数据模式', () => {
+  const ledger = {
+    id: '7f1c2d9e-3b4a-4c5d-8e6f-1234567890ab',
+    name: '家庭账本',
+    currency: 'CNY',
+    timezone: 'Asia/Shanghai',
+    role: 'OWNER' as const,
+    today: '2026-12-08',
+    currentMonth: { fromDate: '2026-12-01', toDate: '2026-12-31' },
+  };
+
+  it('给定 dataAccess 和 ledgerId，当对话，则加载账本并交给工具循环', async () => {
+    const { service, ledgerContext, toolChat } = createService();
+    (ledgerContext.load as jest.Mock).mockResolvedValue(ledger);
+    (toolChat.stream as jest.Mock).mockResolvedValue(undefined);
+    const res = createResponse();
+
+    await service.streamChat(
+      'user-1',
+      { ...baseChat, dataAccess: true, ledgerId: ledger.id, includeNotes: true },
+      res as unknown as Response,
+    );
+
+    expect(ledgerContext.load).toHaveBeenCalledWith('user-1', ledger.id);
+    expect(toolChat.stream).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ dataAccess: true, ledgerId: ledger.id }),
+      target,
+      'sk-secret',
+      'deepseek-chat',
+      ledger,
+      res as unknown as Response,
+    );
+  });
+
+  it('给定 dataAccess 但缺少 ledgerId，当对话，则在请求上游前拒绝', async () => {
+    const { service, upstream, toolChat } = createService();
+    const res = createResponse();
+
+    await expect(
+      service.streamChat(
+        'user-1',
+        { ...baseChat, dataAccess: true },
+        res as unknown as Response,
+      ),
+    ).rejects.toMatchObject({ code: AI_ERROR_CODES.INVALID_LEDGER_MODE });
+    expect(upstream.open).not.toHaveBeenCalled();
+    expect(toolChat.stream).not.toHaveBeenCalled();
+  });
+
+  it('给定 ledgerId 但未开启 dataAccess，当对话，则拒绝并保持通用模式', async () => {
+    const { service, upstream } = createService();
+    const res = createResponse();
+
+    await expect(
+      service.streamChat(
+        'user-1',
+        { ...baseChat, ledgerId: ledger.id },
+        res as unknown as Response,
+      ),
+    ).rejects.toMatchObject({ code: AI_ERROR_CODES.INVALID_LEDGER_MODE });
+    expect(upstream.open).not.toHaveBeenCalled();
+  });
+
+  it('给定 includeNotes 但未开启 dataAccess，当对话，则拒绝', async () => {
+    const { service } = createService();
+    const res = createResponse();
+
+    await expect(
+      service.streamChat(
+        'user-1',
+        { ...baseChat, includeNotes: true },
+        res as unknown as Response,
+      ),
+    ).rejects.toMatchObject({ code: AI_ERROR_CODES.INVALID_LEDGER_MODE });
   });
 });
 

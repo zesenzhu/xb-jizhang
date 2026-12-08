@@ -22,6 +22,7 @@ describe('AiConfig', () => {
       chatPerMinute: 20,
       modelsPerMinute: 30,
       testPerMinute: 20,
+      toolCallsPerMinute: 60,
     });
   });
 

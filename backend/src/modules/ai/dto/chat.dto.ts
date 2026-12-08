@@ -3,8 +3,11 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
+  IsOptional,
   IsString,
+  IsUUID,
   Length,
   ValidateNested,
 } from 'class-validator';
@@ -38,4 +41,16 @@ export class AiChatDto extends AiCredentialsDto {
   @ValidateNested({ each: true })
   @Type(() => AiChatMessageDto)
   messages!: AiChatMessageDto[];
+
+  @IsOptional()
+  @IsBoolean()
+  dataAccess?: boolean;
+
+  @IsOptional()
+  @IsUUID()
+  ledgerId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  includeNotes?: boolean;
 }

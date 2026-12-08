@@ -7,6 +7,7 @@ import {
 /** 业务错误码到 HTTP 状态的唯一映射，避免各层重复判断。 */
 function httpStatusForCode(code: AiErrorCode): HttpStatus {
   if (code === 50301) return HttpStatus.SERVICE_UNAVAILABLE;
+  if (code === 40311) return HttpStatus.FORBIDDEN;
   if (code >= 50400 && code < 50500) return HttpStatus.GATEWAY_TIMEOUT;
   if (code >= 50200 && code < 50300) return HttpStatus.BAD_GATEWAY;
   if (code >= 42900 && code < 43000) return HttpStatus.TOO_MANY_REQUESTS;

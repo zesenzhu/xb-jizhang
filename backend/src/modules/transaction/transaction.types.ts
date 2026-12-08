@@ -43,6 +43,13 @@ export interface TransactionQuery {
   from?: string;
   to?: string;
   keyword?: string;
+  /** 内部 AI 工具使用：false 时关键词只匹配标题。 */
+  searchNotes?: boolean;
+  /** 内部 AI 工具使用：金额下限/上限，整数分，边界包含。 */
+  minAmountCents?: number;
+  maxAmountCents?: number;
+  /** 内部 AI 工具使用：只保留收入/支出，排除转账。 */
+  excludeTransfers?: boolean;
 }
 
 export interface TransactionSummary {

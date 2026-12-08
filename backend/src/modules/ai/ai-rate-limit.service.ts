@@ -67,6 +67,8 @@ export class AiRateLimitService {
         return this.config.rateLimit.testPerMinute;
       case 'chat':
         return this.config.rateLimit.chatPerMinute;
+      case 'tools':
+        return this.config.rateLimit.toolCallsPerMinute;
     }
   }
 

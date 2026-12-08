@@ -23,6 +23,9 @@ import { AiRateLimitService } from './ai-rate-limit.service';
 import { AiUrlPolicy } from './ai-url.policy';
 import type { SseMessage } from './ai-sse.parser';
 import { SseParser } from './ai-sse.parser';
+import { AiSseWriter } from './ai-sse.writer';
+import { AiLedgerContextService } from './ai-ledger-context.service';
+import { AiToolChatService } from './ai-tool-chat.service';
 import type {
   AiChatInput,
   AiChatMessageInput,
@@ -84,6 +87,9 @@ export class AiService {
     private readonly urlPolicy: AiUrlPolicy,
     private readonly upstream: AiUpstreamClient,
     private readonly rateLimit: AiRateLimitService,
+    private readonly sseWriter: AiSseWriter,
+    private readonly ledgerContext: AiLedgerContextService,
+    private readonly toolChat: AiToolChatService,
   ) {}
 
   /**
@@ -192,6 +198,18 @@ export class AiService {
     const { baseUrl, apiKey } = this.readCredentials(dto);
     const model = this.readModel(dto.model);
     this.assertMessages(dto.messages);
+    if (dto.dataAccess === true) {
+      if (!dto.ledgerId) {
+        throw createAiError(AI_ERROR_CODES.INVALID_LEDGER_MODE);
+      }
+      const target = await this.urlPolicy.resolve(baseUrl);
+      const ledger = await this.ledgerContext.load(userId, dto.ledgerId);
+      await this.toolChat.stream(userId, dto, target, apiKey, model, ledger, res);
+      return;
+    }
+    if (dto.ledgerId !== undefined || dto.includeNotes === true) {
+      throw createAiError(AI_ERROR_CODES.INVALID_LEDGER_MODE);
+    }
     const target = await this.urlPolicy.resolve(baseUrl);
 
     // 先只拿到响应头：此时还来得及把上游失败映射成普通 JSON 错误。
@@ -238,7 +256,7 @@ export class AiService {
     apiKey: string,
   ): Promise<number> {
     // 写头后 HTTP 状态码固定为 200，后续失败只能通过 event: error 表达。
-    this.writeSseHeaders(res);
+    this.sseWriter.writeHeaders(res);
     let clientClosed = false;
     const onClose = (): void => {
       if (!res.writableEnded) {
@@ -296,7 +314,7 @@ export class AiService {
         delta && typeof delta.content === 'string' ? delta.content : '';
       if (deltaContent) {
         contentReceived = true;
-        await this.writeSse(res, AI_SSE_EVENT.DELTA, { content: deltaContent });
+        await this.sseWriter.writeEvent(res, AI_SSE_EVENT.DELTA, { content: deltaContent });
       }
       if (choice && typeof choice.finish_reason === 'string') {
         finishReason = choice.finish_reason;
@@ -304,7 +322,7 @@ export class AiService {
     };
 
     try {
-      await this.writeSse(res, AI_SSE_EVENT.META, { model });
+      await this.sseWriter.writeEvent(res, AI_SSE_EVENT.META, { model });
       for await (const chunk of upstream.chunks()) {
         if (clientClosed) return outcomeCode;
         totalBytes += chunk.length;
@@ -341,7 +359,7 @@ export class AiService {
             : AI_ERROR_CODES.EMPTY_RESPONSE,
         );
       }
-      await this.writeSse(res, AI_SSE_EVENT.DONE, {
+      await this.sseWriter.writeEvent(res, AI_SSE_EVENT.DONE, {
         finishReason: finishReason ?? 'stop',
       });
     } catch (error) {
@@ -349,7 +367,7 @@ export class AiService {
       if (error instanceof AiTransportError && error.kind === 'ABORTED') return 200;
       const mapped = this.mapError(error);
       outcomeCode = mapped.code;
-      await this.writeSseError(res, mapped);
+      await this.sseWriter.writeError(res, mapped);
     } finally {
       clearInterval(heartbeat);
       res.off('close', onClose);
@@ -624,77 +642,6 @@ export class AiService {
   }
 
   /** 写 SSE 固定响应头；no-store/no-transform 和 X-Accel-Buffering 防止代理缓存或缓冲。 */
-  private writeSseHeaders(res: Response): void {
-    res.status(200);
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
-  }
-
-  /** 按项目协议写一个命名事件。 */
-  private async writeSse(
-    res: Response,
-    event: string,
-    data: unknown,
-  ): Promise<void> {
-    await this.writeRaw(res, `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  }
-
-  /** 流中错误事件；字段与普通 JSON 错误码保持一致，便于前端统一映射。 */
-  private async writeSseError(
-    res: Response,
-    error: AiProxyException,
-  ): Promise<void> {
-    const data: Record<string, unknown> = {
-      code: error.code,
-      message: error.userMessage,
-    };
-    const retryAfterSeconds = error.data?.retryAfterSeconds;
-    data.retryAfterSeconds =
-      typeof retryAfterSeconds === 'number' ? retryAfterSeconds : null;
-    const reason = error.data?.reason;
-    data.reason = typeof reason === 'string' ? reason : null;
-    const detail = error.data?.detail;
-    if (typeof detail === 'string') {
-      data.detail = detail;
-    }
-    try {
-      await this.writeSse(res, AI_SSE_EVENT.ERROR, data);
-    } catch {
-      // 客户端已断开时无法再写错误事件，保留已生成内容即可。
-    }
-  }
-
-  /**
-   * 写入原始分片并处理背压。
-   *
-   * res.write 返回 false 时等待 drain；客户端关闭则立即中止，避免继续生成。
-   */
-  private async writeRaw(res: Response, chunk: string): Promise<void> {
-    if (res.writableEnded || res.destroyed) {
-      throw new AiTransportError('ABORTED', '请求已取消');
-    }
-    if (res.write(chunk)) return;
-    await new Promise<void>((resolve, reject) => {
-      const onDrain = (): void => {
-        cleanup();
-        resolve();
-      };
-      const onClose = (): void => {
-        cleanup();
-        reject(new AiTransportError('ABORTED', '请求已取消'));
-      };
-      const cleanup = (): void => {
-        res.off('drain', onDrain);
-        res.off('close', onClose);
-      };
-      res.once('drain', onDrain);
-      res.once('close', onClose);
-    });
-  }
-
   /** 已映射的业务异常直接透传，其余统一收敛为传输层业务码。 */
   private mapError(error: unknown): AiProxyException {
     return error instanceof AiProxyException

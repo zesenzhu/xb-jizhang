@@ -13,6 +13,9 @@ import { AiController } from './ai.controller';
 import { AiRateLimitService } from './ai-rate-limit.service';
 import { AiService } from './ai.service';
 import { AiUpstreamClient } from './ai-upstream.client';
+import { AiSseWriter } from './ai-sse.writer';
+import { AiLedgerContextService } from './ai-ledger-context.service';
+import { AiToolChatService } from './ai-tool-chat.service';
 import { AiUrlPolicy } from './ai-url.policy';
 
 describe('AI 接口真实 HTTP 链路（本地 mock 模型服务）', () => {
@@ -67,6 +70,9 @@ describe('AI 接口真实 HTTP 链路（本地 mock 模型服务）', () => {
         AiUrlPolicy,
         AiUpstreamClient,
         AiRateLimitService,
+        AiSseWriter,
+        { provide: AiLedgerContextService, useValue: { load: jest.fn() } },
+        { provide: AiToolChatService, useValue: { stream: jest.fn() } },
         { provide: ConfigService, useValue: configService },
       ],
     })
