@@ -25,6 +25,7 @@ function successResponse(config: Parameters<AxiosAdapter>[0], data: unknown) {
 void (async () => {
   const originalAdapter = userClient.defaults.adapter;
   const requests: Array<{ method?: string; url?: string; data?: unknown }> = [];
+  let refreshRequests = 0;
 
   userClient.defaults.adapter = async (config) => {
     requests.push({ method: config.method, url: config.url, data: config.data });
@@ -43,6 +44,7 @@ void (async () => {
       });
     }
     if (config.url === '/auth/refresh') {
+      refreshRequests += 1;
       return successResponse(config, null);
     }
     throw new Error(`unexpected request: ${config.url}`);
@@ -163,6 +165,37 @@ void (async () => {
       ),
       (error: unknown) => error instanceof ApiRequestError && error.code === 50201,
     );
+  }
+
+  // 默认刷新：不注入 refreshSession 时也必须走 userClient 的 /auth/refresh 再重试成功。
+  {
+    refreshRequests = 0;
+    let fetchCount = 0;
+    const calls: string[] = [];
+    await streamAiChat(
+      {
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: 'sk-test',
+        model: 'deepseek-chat',
+        messages: [{ role: 'user', content: '你好' }],
+      },
+      {
+        fetchImpl: (async () => {
+          fetchCount += 1;
+          if (fetchCount === 1) {
+            return new Response(
+              JSON.stringify({ success: false, code: 40101, message: '登录状态已失效', data: null }),
+              { status: 401, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return sseResponse(['event: done\ndata: {"finishReason":"stop"}\n\n']);
+        }) as typeof fetch,
+        onDone: (reason) => calls.push(`done:${reason}`),
+      },
+    );
+    assert.equal(refreshRequests, 1);
+    assert.equal(fetchCount, 2);
+    assert.deepEqual(calls, ['done:stop']);
   }
 
   // 登录态 401：刷新一次后重试；上游 Key 401 已由后端映射为 50201，不会走这里。
