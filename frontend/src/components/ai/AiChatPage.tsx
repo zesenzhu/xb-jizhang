@@ -491,6 +491,8 @@ export function AiChatPage(): React.JSX.Element {
         // done 但没有任何内容属于空响应，必须按失败展示，不能停在“生成中”。
         const emptyDone = done && content.trim().length === 0;
         if (emptyDone) {
+          citations = null;
+          dataAsOf = null;
           errorDisplay = mapAiError({ code: 50207 });
           setError(errorDisplay);
         }
@@ -671,7 +673,12 @@ export function AiChatPage(): React.JSX.Element {
  */
   const handleSelectSession = async (target: AiSessionRecord): Promise<void> => {
     if (!userId) return;
-    if (target.ledgerId && target.ledgerId !== currentLedgerId) {
+    const targetLedger = target.ledgerId
+      ? (ledgers.find((item) => item.id === target.ledgerId) ?? null)
+      : null;
+
+    // 已失去权限的账本不切换工作区，但历史仍允许只读查看。
+    if (target.ledgerId && targetLedger && target.ledgerId !== currentLedgerId) {
       if (!window.confirm('该对话属于其他账本，继续将切换当前账本，确定吗？')) return;
       try {
         await switchLedger({ queryClient, ledgerId: target.ledgerId, currentLedgerId, setCurrentLedgerId });
@@ -680,9 +687,7 @@ export function AiChatPage(): React.JSX.Element {
         return;
       }
     }
-    const targetLedger = target.ledgerId
-      ? (ledgers.find((item) => item.id === target.ledgerId) ?? null)
-      : null;
+
     const records = await listAiMessages(userId, target.sessionId);
     setSession(target);
     setPendingLedger(targetLedger);
@@ -691,7 +696,7 @@ export function AiChatPage(): React.JSX.Element {
     setHistoryOpen(false);
     setError(null);
     setOmitted(false);
-    setLedgerBlocked(false);
+    setLedgerBlocked(Boolean(target.ledgerId) && targetLedger === null);
   };
 
 /**
@@ -841,6 +846,8 @@ export function AiChatPage(): React.JSX.Element {
   const handleSelectLedger = async (ledger: LedgerSummary): Promise<void> => {
     if (streaming) return;
     if (ledger.id === activeLedgerId) {
+      // 同一账本重新选择时清除上一次 40311 的锁定，便于权限恢复后继续。
+      setLedgerBlocked(false);
       setLedgerPickerOpen(false);
       return;
     }

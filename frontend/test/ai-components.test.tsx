@@ -5,6 +5,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MarkdownMessage } from '../src/components/ai/MarkdownMessage';
 import { AiMessageBubble } from '../src/components/ai/AiMessageBubble';
+import { AiToolProgress } from '../src/components/ai/AiToolProgress';
+import { AiCitationList } from '../src/components/ai/AiCitationList';
 
 // 标题、粗体、列表和代码块按结构渲染。
 const markup = renderToStaticMarkup(
@@ -119,5 +121,46 @@ const userMarkup = renderToStaticMarkup(
 );
 assert.match(userMarkup, /我的消息，长按打开操作/);
 assert.ok(!userMarkup.includes('aria-label="复制回答"'));
+
+// 工具进度只显示 label；引用只渲染服务端来源。
+const toolMarkup = renderToStaticMarkup(
+  React.createElement(AiToolProgress, {
+    steps: [
+      { phase: 'start', label: '正在查询本月统计…' },
+      { phase: 'done', label: '已查询本月统计' },
+    ],
+    summary: null,
+  }),
+);
+assert.match(toolMarkup, /已查询本月统计/);
+assert.ok(!toolMarkup.includes('get_statistics_overview'));
+
+const citationMarkup = renderToStaticMarkup(
+  React.createElement(AiCitationList, {
+    citations: [
+      {
+        id: 'cite_1',
+        label: '2026 年 12 月支出统计',
+        ledgerId: 'ledger-1',
+        target: 'transactions',
+        filters: {
+          startAt: '2026-12-01T00:00:00.000Z',
+          endAt: '2027-01-01T00:00:00.000Z',
+          type: 'EXPENSE',
+          categoryId: null,
+          categoryRootId: null,
+          uncategorized: null,
+          accountId: null,
+          payerId: null,
+          keyword: null,
+        },
+        transactionId: null,
+      },
+    ],
+    onSelect: () => undefined,
+  }),
+);
+assert.match(citationMarkup, /2026 年 12 月支出统计/);
+assert.match(citationMarkup, /数据来源/);
 
 console.log('ai markdown component passed');

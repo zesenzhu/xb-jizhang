@@ -12,6 +12,10 @@ import {
   toChatRequestMessages,
 } from '../src/lib/ai/limits';
 import { buildSessionTitle } from '../src/lib/ai/session-title';
+import {
+  AI_LEDGER_CONSENT_VERSION,
+  hasValidLedgerConsent,
+} from '../src/lib/ai/consent';
 
 assert.equal(AI_INPUT_MAX_CHARS, 4000);
 assert.equal(AI_CONTEXT_MAX_MESSAGES, 20);
@@ -74,5 +78,27 @@ assert.equal(buildSessionTitle('   '), '新对话');
 assert.equal(buildSessionTitle('  帮我   写一条\n记账备注 '), '帮我 写一条 记账备注');
 assert.equal(buildSessionTitle('一二三四五六七八九十一二三四五六七八九十超出'), '一二三四五六七八九十一二三四五六七八九十');
 assert.equal(Array.from(buildSessionTitle('😀'.repeat(25))).length, 20);
+
+// 第八期账本数据同意独立于第七期通用同意，版本升级需要重新确认。
+assert.equal(
+  hasValidLedgerConsent({
+    userId: 'user-1',
+    version: '2026-12-07',
+    agreedAt: '2026-12-07T00:00:00.000Z',
+    ledgerVersion: AI_LEDGER_CONSENT_VERSION,
+    ledgerAgreedAt: '2026-12-08T00:00:00.000Z',
+  }),
+  true,
+);
+assert.equal(
+  hasValidLedgerConsent({
+    userId: 'user-1',
+    version: '2026-12-07',
+    agreedAt: '2026-12-07T00:00:00.000Z',
+    ledgerVersion: '2026-01-01',
+  }),
+  false,
+);
+assert.equal(hasValidLedgerConsent(null), false);
 
 console.log('ai limits and title passed');
