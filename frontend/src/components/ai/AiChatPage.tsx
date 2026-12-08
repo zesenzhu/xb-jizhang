@@ -984,7 +984,16 @@ export function AiChatPage(): React.JSX.Element {
               )}
             </div>
           ) : (
-            <p className="mt-0.5 text-[11px] text-text-tertiary">通用对话</p>
+            <p className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+              <span className="text-text-tertiary">通用对话</span>
+              <button
+                type="button"
+                onClick={() => router.push('/user/assistant/settings')}
+                className="font-medium text-primary"
+              >
+                开启账本问答
+              </button>
+            </p>
           )}
         </div>
         <Button
@@ -1086,8 +1095,19 @@ export function AiChatPage(): React.JSX.Element {
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 py-8 text-center">
             <p className="max-w-sm text-sm text-text-main">
-              已连接 {modelName}。本期先支持通用对话，账本数据问答将在后续版本开放。
+              {dataAccessEnabled
+                ? `已连接 ${modelName}。可以询问「${ledgerDisplayName ?? '当前账本'}」的收支、分类、趋势和明细，回答只读。`
+                : `已连接 ${modelName}。当前为通用对话；开启账本数据问答后可查询当前账本。`}
             </p>
+            {!dataAccessEnabled && (
+              <button
+                type="button"
+                onClick={() => router.push('/user/assistant/settings')}
+                className="text-xs font-medium text-primary"
+              >
+                去设置开启账本数据问答
+              </button>
+            )}
             <div className="flex w-full max-w-sm flex-col gap-2">
               {(dataAccessEnabled ? LEDGER_SUGGESTIONS : SUGGESTIONS).map((suggestion) => (
                 <button
