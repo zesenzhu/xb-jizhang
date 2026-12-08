@@ -68,11 +68,14 @@ export function buildChatContext(
 ): ChatContextResult {
   const maxMessages = options.maxMessages ?? AI_CONTEXT_MAX_MESSAGES;
   const maxChars = options.maxChars ?? AI_CONTEXT_MAX_CHARS;
+  // 失败/停止后可能留下空内容的助手消息；后端要求每条消息至少 1 个字符，
+  // 这类占位消息不能进入下一次请求上下文。
+  const usable = messages.filter((message) => message.content.trim().length > 0);
   const selected: ChatContextMessage[] = [];
   let usedChars = 0;
 
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
+  for (let index = usable.length - 1; index >= 0; index -= 1) {
+    const message = usable[index];
     if (!message) continue;
     const length = countCharacters(message.content);
     const isLast = selected.length === 0;
@@ -84,7 +87,7 @@ export function buildChatContext(
   }
 
   selected.reverse();
-  return { messages: selected, omittedCount: messages.length - selected.length };
+  return { messages: selected, omittedCount: usable.length - selected.length };
 }
 
 /** 组装请求前再确认角色和顺序，避免把系统提示词或空消息发给后端。 */

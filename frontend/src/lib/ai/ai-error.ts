@@ -95,6 +95,32 @@ export function sanitizeAiDetail(detail: string | null | undefined): string | nu
 }
 
 /**
+ * 从统一错误体的 data 中提取一行可展示原因。
+ * 兼容 { details: string[] } 与 { fields: { [field]: string[] } } 两种校验错误结构；
+ * 只用于诊断上下文，不把英文字段提示直接当作主文案展示。
+ */
+export function extractApiErrorDetail(data: unknown): string | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const record = data as Record<string, unknown>;
+
+  if (Array.isArray(record.details)) {
+    const first = record.details.find((item): item is string => typeof item === 'string');
+    if (first) return sanitizeAiDetail(first);
+  }
+
+  if (typeof record.fields === 'object' && record.fields !== null) {
+    for (const value of Object.values(record.fields as Record<string, unknown>)) {
+      if (Array.isArray(value)) {
+        const first = value.find((item): item is string => typeof item === 'string');
+        if (first) return sanitizeAiDetail(first);
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * 把业务码、流中 error 事件或客户端异常映射为“发生了什么 + 用户能做什么”。
  * 未知错误保留一行脱敏说明，不暴露内部地址或堆栈。
  */
@@ -211,6 +237,14 @@ export function mapAiError(input: AiErrorInput): AiErrorDisplay {
         title: '接口地址无法解析',
         message: '请检查域名是否拼写正确。',
         action: '修改地址',
+        retryable: false,
+      };
+    case 40001:
+      return {
+        kind: 'invalid-request',
+        title: '请求内容未通过校验',
+        message: '请检查输入内容，或新建对话后重试。',
+        action: '修改后重试',
         retryable: false,
       };
     case 40074:

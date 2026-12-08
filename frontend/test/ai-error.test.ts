@@ -1,7 +1,28 @@
 // 错误映射：后端业务码与客户端异常到用户文案、动作和是否可重试。
 
 import assert from 'node:assert/strict';
-import { mapAiError, sanitizeAiDetail } from '../src/lib/ai/ai-error';
+import {
+  extractApiErrorDetail,
+  mapAiError,
+  sanitizeAiDetail,
+} from '../src/lib/ai/ai-error';
+
+// 40001 字段校验错误不能落到“未知错误”。
+assert.equal(mapAiError({ code: 40001 }).kind, 'invalid-request');
+assert.match(mapAiError({ code: 40001 }).message, /校验|检查输入/);
+
+// 从 details/fields 中提取一行原因，兼容两种校验错误结构。
+assert.equal(
+  extractApiErrorDetail({ details: ['messages.1.content must be longer than or equal to 1 characters'] }),
+  'messages.1.content must be longer than or equal to 1 characters',
+);
+assert.equal(
+  extractApiErrorDetail({ fields: { password: ['密码长度不符合要求'] } }),
+  '密码长度不符合要求',
+);
+assert.equal(extractApiErrorDetail(null), null);
+assert.equal(extractApiErrorDetail({ details: [] }), null);
+assert.equal(extractApiErrorDetail({ details: [123] }), null);
 
 // 业务码映射到“标题 + 说明 + 动作”。
 assert.equal(mapAiError({ code: 50201 }).kind, 'key-invalid');

@@ -50,6 +50,20 @@ assert.equal(limitedByChars.messages[1]?.content, 'c'.repeat(5000));
 const singleOversize = buildChatContext([{ role: 'user', content: 'x'.repeat(13000) }]);
 assert.equal(singleOversize.messages.length, 1);
 
+// 失败/停止留下的空助手消息不能进入请求上下文。
+const withEmpty = [
+  { role: 'user' as const, content: '第一问' },
+  { role: 'assistant' as const, content: '' },
+  { role: 'assistant' as const, content: '   ' },
+  { role: 'user' as const, content: '第二问' },
+];
+const filtered = buildChatContext(withEmpty);
+assert.deepEqual(filtered.messages, [
+  { role: 'user', content: '第一问' },
+  { role: 'user', content: '第二问' },
+]);
+assert.equal(filtered.omittedCount, 0);
+
 assert.deepEqual(toChatRequestMessages([{ role: 'user', content: '你好' }]), [
   { role: 'user', content: '你好' },
 ]);

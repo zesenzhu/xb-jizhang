@@ -10,7 +10,11 @@ import { ApiKeyField } from '@/components/ai/ApiKeyField';
 import { ModelPicker } from '@/components/ai/ModelPicker';
 import { fetchAiModels, testAiConnection } from '@/lib/api/ai-api';
 import { ApiRequestError } from '@/lib/api/errors';
-import { mapAiError, type AiErrorDisplay } from '@/lib/ai/ai-error';
+import {
+  extractApiErrorDetail,
+  mapAiError,
+  type AiErrorDisplay,
+} from '@/lib/ai/ai-error';
 import { normalizeBaseUrl, previewModelsUrl, type BaseUrlErrorCode } from '@/lib/ai/normalize-base-url';
 import { AI_CONSENT_VERSION } from '@/lib/ai/consent';
 import { notifyAiChanged } from '@/lib/ai/ai-sync';
@@ -122,7 +126,13 @@ export function AiSettingsPage(): React.JSX.Element {
  */
   const handleApiError = (cause: unknown): void => {
     if (cause instanceof ApiRequestError) {
-      setError(mapAiError({ code: cause.code, httpStatus: cause.status }));
+      setError(
+        mapAiError({
+          code: cause.code,
+          httpStatus: cause.status,
+          detail: extractApiErrorDetail(cause.data),
+        }),
+      );
       return;
     }
     setError(mapAiError({ kind: 'network' }));

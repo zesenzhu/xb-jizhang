@@ -10,7 +10,11 @@ import { MarkdownMessage } from '@/components/ai/MarkdownMessage';
 import { Button } from '@/components/ui/button';
 import { ApiRequestError } from '@/lib/api/errors';
 import { AiStreamError, isAiAbortError, streamAiChat } from '@/lib/api/ai-api';
-import { mapAiError, type AiErrorDisplay } from '@/lib/ai/ai-error';
+import {
+  extractApiErrorDetail,
+  mapAiError,
+  type AiErrorDisplay,
+} from '@/lib/ai/ai-error';
 import { AI_CONSENT_VERSION } from '@/lib/ai/consent';
 import { notifyAiChanged } from '@/lib/ai/ai-sync';
 import { createAiMessageId } from '@/lib/ai/id';
@@ -284,6 +288,16 @@ export function AiChatPage(): React.JSX.Element {
       const currentSettings = settingsRef.current;
       if (!currentSettings) return;
 
+      // 空内容的助手消息（失败/停止占位）不能发给后端：后端要求每条消息至少 1 个字符。
+      const requestContext = context.filter((message) => message.content.trim().length > 0);
+      if (
+        requestContext.length === 0 ||
+        requestContext[requestContext.length - 1]?.role !== 'user'
+      ) {
+        setError(mapAiError({ code: 40074 }));
+        return;
+      }
+
       const assistantId = createAiMessageId();
       const assistant: ChatMessage = {
         id: assistantId,
@@ -309,7 +323,7 @@ export function AiChatPage(): React.JSX.Element {
       let errorDisplay: AiErrorDisplay | null = null;
 
       const contextResult = buildChatContext(
-        context.map((message) => ({ role: message.role, content: message.content })),
+        requestContext.map((message) => ({ role: message.role, content: message.content })),
       );
       setOmitted(contextResult.omittedCount > 0);
 
@@ -355,7 +369,11 @@ export function AiChatPage(): React.JSX.Element {
           errorDisplay = mapAiError({ kind: cause.kind });
           setError(errorDisplay);
         } else if (cause instanceof ApiRequestError) {
-          errorDisplay = mapAiError({ code: cause.code, httpStatus: cause.status });
+          errorDisplay = mapAiError({
+            code: cause.code,
+            httpStatus: cause.status,
+            detail: extractApiErrorDetail(cause.data),
+          });
           setError(errorDisplay);
         } else {
           errorDisplay = mapAiError({ kind: 'network' });
