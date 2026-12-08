@@ -106,6 +106,9 @@ export interface CreateAiSessionInput {
   userId: string;
   model: string;
   title?: string;
+  ledgerId?: string | null;
+  ledgerName?: string | null;
+  ledgerRole?: 'OWNER' | 'EDITOR' | 'VIEWER' | null;
 }
 
 /**
@@ -125,6 +128,9 @@ export async function createAiSession(input: CreateAiSessionInput): Promise<AiSe
     createdAt: now,
     updatedAt: now,
     messageCount: 0,
+    ledgerId: input.ledgerId ?? null,
+    ledgerName: input.ledgerName ?? null,
+    ledgerRole: input.ledgerRole ?? null,
   };
   await database.put('ai-sessions', record);
   return record;
@@ -235,13 +241,20 @@ export async function listAiMessages(
  * 读取导航需要的轻量摘要。
  * 只返回启用状态、是否有配置、模型名和同意结果，刻意不返回 apiKey。
  */
-export async function loadAiSummary(userId: string, consentVersion: string): Promise<AiSummary> {
+export async function loadAiSummary(
+  userId: string,
+  consentVersion: string,
+  ledgerConsentVersion: string,
+): Promise<AiSummary> {
   const [settings, consent] = await Promise.all([getAiSettings(userId), getAiConsent(userId)]);
   return {
     enabled: settings?.enabled ?? false,
     hasConfig: settings !== null && settings.baseUrl.length > 0 && settings.model.length > 0,
     model: settings?.model ?? null,
     consentAgreed: consent?.version === consentVersion,
+    dataAccessEnabled: settings?.dataAccessEnabled ?? false,
+    includeNotes: settings?.includeNotes ?? false,
+    ledgerConsentAgreed: consent?.ledgerVersion === ledgerConsentVersion,
   };
 }
 

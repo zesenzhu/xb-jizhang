@@ -6,7 +6,11 @@
  * 解析器按空行分帧、支持任意分片边界和 CRLF；`parseChatEvent` 再把 data 转成强类型事件。
  */
 
-import type { AiChatStreamEvent } from '@/lib/api/ai-types';
+import type {
+  AiChatStreamEvent,
+  AiCitation,
+  AiLedgerContext,
+} from '@/lib/api/ai-types';
 
 /**
  * 单条原始 SSE 事件：event 为事件名，data 为多行 data 拼成的原始文本。
@@ -119,7 +123,26 @@ export function parseChatEvent(raw: RawSseEvent): AiChatStreamEvent | null {
   switch (raw.event) {
     case 'meta': {
       const model = payload.model;
-      return typeof model === 'string' && model.length > 0 ? { type: 'meta', model } : null;
+      if (typeof model !== 'string' || model.length === 0) return null;
+      const ledger = parseLedgerContext(payload.ledger);
+      return {
+        type: 'meta',
+        model,
+        ...(payload.dataMode === true ? { dataMode: true } : {}),
+        ...(ledger ? { ledger } : {}),
+      };
+    }
+    case 'tool': {
+      const phase = payload.phase;
+      const label = payload.label;
+      if (
+        (phase === 'start' || phase === 'done' || phase === 'error') &&
+        typeof label === 'string' &&
+        label.length > 0
+      ) {
+        return { type: 'tool', phase, label };
+      }
+      return null;
     }
     case 'delta': {
       const content = payload.content;
@@ -127,8 +150,15 @@ export function parseChatEvent(raw: RawSseEvent): AiChatStreamEvent | null {
         ? { type: 'delta', content }
         : null;
     }
-    case 'done':
-      return { type: 'done', finishReason: asNullableString(payload.finishReason) };
+    case 'done': {
+      const citations = parseCitations(payload.citations);
+      return {
+        type: 'done',
+        finishReason: asNullableString(payload.finishReason),
+        ...(citations ? { citations } : {}),
+        ...(typeof payload.dataAsOf === 'string' ? { dataAsOf: payload.dataAsOf } : {}),
+      };
+    }
     case 'error': {
       const code = payload.code;
       const message = payload.message;
@@ -144,4 +174,68 @@ export function parseChatEvent(raw: RawSseEvent): AiChatStreamEvent | null {
     default:
       return null;
   }
+}
+
+function parseLedgerContext(value: unknown): AiLedgerContext | null {
+  if (!isRecord(value)) return null;
+  const role = value.role;
+  if (
+    typeof value.name !== 'string' ||
+    typeof value.currency !== 'string' ||
+    typeof value.timezone !== 'string' ||
+    typeof value.readonly !== 'boolean' ||
+    (role !== 'OWNER' && role !== 'EDITOR' && role !== 'VIEWER')
+  ) {
+    return null;
+  }
+  return {
+    name: value.name,
+    currency: value.currency,
+    timezone: value.timezone,
+    role,
+    readonly: value.readonly,
+  };
+}
+
+function nullableUuid(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/** 引用按逐字段白名单解析；非法条目丢弃，不能因为一条坏引用让整条回答失败。 */
+function parseCitations(value: unknown): AiCitation[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const citations: AiCitation[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || !isRecord(item.filters)) continue;
+    const { id, label, ledgerId, target, transactionId } = item;
+    if (
+      typeof id !== 'string' ||
+      typeof label !== 'string' ||
+      typeof ledgerId !== 'string' ||
+      (target !== 'transactions' && target !== 'transaction')
+    ) {
+      continue;
+    }
+    const filters = item.filters;
+    const type = filters.type;
+    citations.push({
+      id,
+      label,
+      ledgerId,
+      target,
+      filters: {
+        startAt: asNullableString(filters.startAt),
+        endAt: asNullableString(filters.endAt),
+        type: type === 'EXPENSE' || type === 'INCOME' ? type : null,
+        categoryId: nullableUuid(filters.categoryId),
+        categoryRootId: nullableUuid(filters.categoryRootId),
+        uncategorized: typeof filters.uncategorized === 'boolean' ? filters.uncategorized : null,
+        accountId: nullableUuid(filters.accountId),
+        payerId: nullableUuid(filters.payerId),
+        keyword: asNullableString(filters.keyword),
+      },
+      transactionId: nullableUuid(transactionId),
+    });
+  }
+  return citations;
 }

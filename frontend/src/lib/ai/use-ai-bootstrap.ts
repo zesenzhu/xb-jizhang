@@ -8,7 +8,7 @@
 'use client';
 
 import * as React from 'react';
-import { AI_CONSENT_VERSION } from '@/lib/ai/consent';
+import { AI_CONSENT_VERSION, AI_LEDGER_CONSENT_VERSION } from '@/lib/ai/consent';
 import { subscribeAiChanged } from '@/lib/ai/ai-sync';
 import { loadAiSummary } from '@/lib/offline/ai-storage';
 import { useAiStore } from '@/store/aiStore';
@@ -33,7 +33,7 @@ export function useAiBootstrap(): void {
 
     let cancelled = false;
     const reload = (): void => {
-      void loadAiSummary(userId, AI_CONSENT_VERSION)
+      void loadAiSummary(userId, AI_CONSENT_VERSION, AI_LEDGER_CONSENT_VERSION)
         .then((summary) => {
           if (!cancelled) setSummary(summary);
         })

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { BottomSheet, SHEET_BODY_SCROLL, SHEET_FOOTER } from '@/components/ui/bottom-sheet';
 import { ApiKeyField } from '@/components/ai/ApiKeyField';
+import { AiLedgerConsentSheet } from '@/components/ai/AiLedgerConsentSheet';
 import { ModelPicker } from '@/components/ai/ModelPicker';
 import { fetchAiModels, testAiConnection } from '@/lib/api/ai-api';
 import { ApiRequestError } from '@/lib/api/errors';
@@ -16,15 +17,21 @@ import {
   type AiErrorDisplay,
 } from '@/lib/ai/ai-error';
 import { normalizeBaseUrl, previewModelsUrl, type BaseUrlErrorCode } from '@/lib/ai/normalize-base-url';
-import { AI_CONSENT_VERSION } from '@/lib/ai/consent';
+import {
+  AI_CONSENT_VERSION,
+  AI_LEDGER_CONSENT_VERSION,
+  hasValidLedgerConsent,
+} from '@/lib/ai/consent';
 import { notifyAiChanged } from '@/lib/ai/ai-sync';
 import {
   clearAiDeviceData,
+  getAiConsent,
   getAiSettings,
   loadAiSummary,
+  saveAiConsent,
   saveAiSettings,
 } from '@/lib/offline/ai-storage';
-import type { AiSettingsRecord } from '@/lib/offline/ai-storage-types';
+import type { AiConsentRecord, AiSettingsRecord } from '@/lib/offline/ai-storage-types';
 import { useAiStore } from '@/store/aiStore';
 import { useUserAuthStore } from '@/store/userAuthStore';
 import { cn } from '@/lib/utils';
@@ -70,6 +77,11 @@ export function AiSettingsPage(): React.JSX.Element {
   const [models, setModels] = React.useState<string[]>([]);
   const [manualMode, setManualMode] = React.useState(false);
   const [enabled, setEnabled] = React.useState(false);
+  const [dataAccessEnabled, setDataAccessEnabled] = React.useState(false);
+  const [includeNotes, setIncludeNotes] = React.useState(false);
+  const [consent, setConsent] = React.useState<AiConsentRecord | null>(null);
+  const [ledgerConsentOpen, setLedgerConsentOpen] = React.useState(false);
+  const [ledgerConsentBusy, setLedgerConsentBusy] = React.useState(false);
   const [busy, setBusy] = React.useState<BusyKind>(null);
   const [errors, setErrors] = React.useState<{
     baseUrl?: string;
@@ -86,13 +98,16 @@ export function AiSettingsPage(): React.JSX.Element {
   React.useEffect(() => {
     if (!userId) return;
     let cancelled = false;
-    void getAiSettings(userId)
-      .then((record) => {
+    void Promise.all([getAiSettings(userId), getAiConsent(userId)])
+      .then(([record, consentRecord]) => {
         if (cancelled) return;
         setSettings(record);
+        setConsent(consentRecord);
         setBaseUrl(record?.baseUrl ?? '');
         setModel(record?.model ?? '');
         setEnabled(record?.enabled ?? false);
+        setDataAccessEnabled(record?.dataAccessEnabled ?? false);
+        setIncludeNotes(record?.includeNotes ?? false);
       })
       .catch(() => {
         if (!cancelled) setError(mapAiError({ kind: 'storage' }));
@@ -111,10 +126,85 @@ export function AiSettingsPage(): React.JSX.Element {
  */
   const refreshSummary = React.useCallback(async (): Promise<void> => {
     if (!userId) return;
-    setSummary(await loadAiSummary(userId, AI_CONSENT_VERSION));
+    setSummary(await loadAiSummary(userId, AI_CONSENT_VERSION, AI_LEDGER_CONSENT_VERSION));
   }, [setSummary, userId]);
 
   // 新输入的 Key 优先；留空表示沿用已保存 Key，避免编辑其他字段时必须重新输入。
+  /** 数据开关/备注开关只改本地生效配置，不触发模型连接测试。 */
+  const saveSettingsPatch = async (patch: Partial<AiSettingsRecord>): Promise<boolean> => {
+    if (!userId || !settings) return false;
+    try {
+      const record: AiSettingsRecord = { ...settings, ...patch };
+      await saveAiSettings(record);
+      setSettings(record);
+      await refreshSummary();
+      notifyAiChanged(userId);
+      return true;
+    } catch {
+      setError(mapAiError({ kind: 'storage' }));
+      return false;
+    }
+  };
+
+  const handleToggleDataAccess = async (): Promise<void> => {
+    if (!dataAccessEnabled && !settings?.enabled) {
+      setNotice('请先开启 AI 助手并完成配置');
+      return;
+    }
+    if (!dataAccessEnabled) {
+      if (!hasValidLedgerConsent(consent)) {
+        setLedgerConsentOpen(true);
+        return;
+      }
+      if (await saveSettingsPatch({ dataAccessEnabled: true })) {
+        setDataAccessEnabled(true);
+        setNotice('已开启账本数据读取');
+      }
+      return;
+    }
+    if (await saveSettingsPatch({ dataAccessEnabled: false, includeNotes: false })) {
+      setDataAccessEnabled(false);
+      setIncludeNotes(false);
+      setNotice('已关闭账本数据读取，后续按通用对话处理');
+    }
+  };
+
+  const handleAgreeLedgerConsent = async (): Promise<void> => {
+    if (!userId) return;
+    setLedgerConsentBusy(true);
+    try {
+      const now = new Date().toISOString();
+      const next: AiConsentRecord = {
+        userId,
+        version: consent?.version ?? AI_CONSENT_VERSION,
+        agreedAt: consent?.agreedAt ?? now,
+        ledgerVersion: AI_LEDGER_CONSENT_VERSION,
+        ledgerAgreedAt: now,
+      };
+      await saveAiConsent(next);
+      setConsent(next);
+      setLedgerConsentOpen(false);
+      const saved = await saveSettingsPatch({ dataAccessEnabled: true });
+      if (saved) {
+        setDataAccessEnabled(true);
+        setNotice('已同意并开启账本数据读取');
+      }
+    } catch {
+      setError(mapAiError({ kind: 'storage' }));
+    } finally {
+      setLedgerConsentBusy(false);
+    }
+  };
+
+  const handleToggleNotes = async (): Promise<void> => {
+    if (!dataAccessEnabled) return;
+    const next = !includeNotes;
+    if (await saveSettingsPatch({ includeNotes: next })) {
+      setIncludeNotes(next);
+      setNotice(next ? '后续消息允许读取账单备注' : '后续消息不读取账单备注');
+    }
+  };
+
   const effectiveKey = apiKey.trim().length > 0 ? apiKey.trim() : (settings?.apiKey ?? '');
   const preview = normalizeBaseUrl(baseUrl);
   const staleModel =
@@ -393,6 +483,71 @@ export function AiSettingsPage(): React.JSX.Element {
         </section>
 
         {/* 成功提示与错误卡片都放在表单下方、操作按钮上方，失败时保留上下文。 */}
+        <section className="space-y-4 rounded-2xl border border-app-border bg-app-card p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-text-main">允许 AI 读取账本数据</p>
+              <p className="mt-0.5 text-xs text-text-tertiary">
+                开启后可询问当前账本收支、分类、趋势和明细
+              </p>
+              {dataAccessEnabled && (
+                <p className="mt-1 text-xs text-amber-700">
+                  账本数据问答需要模型支持工具调用
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={dataAccessEnabled}
+              aria-label="允许 AI 读取账本数据"
+              onClick={() => void handleToggleDataAccess()}
+              disabled={!loaded || !settings || (!settings.enabled && !dataAccessEnabled)}
+              className={cn(
+                'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                dataAccessEnabled ? 'bg-primary' : 'bg-app-border',
+                !settings?.enabled ? 'opacity-50' : undefined,
+              )}
+            >
+              <span
+                className={cn(
+                  'absolute top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform',
+                  dataAccessEnabled ? 'left-[22px]' : 'left-0.5',
+                )}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 border-t border-app-divider pt-4">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-text-main">允许 AI 读取账单备注</p>
+              <p className="mt-0.5 text-xs text-text-tertiary">
+                关闭时备注不进入检索，也不按备注匹配
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={includeNotes}
+              aria-label="允许 AI 读取账单备注"
+              onClick={() => void handleToggleNotes()}
+              disabled={!dataAccessEnabled}
+              className={cn(
+                'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                includeNotes ? 'bg-primary' : 'bg-app-border',
+                !dataAccessEnabled ? 'opacity-50' : undefined,
+              )}
+            >
+              <span
+                className={cn(
+                  'absolute top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform',
+                  includeNotes ? 'left-[22px]' : 'left-0.5',
+                )}
+              />
+            </button>
+          </div>
+        </section>
+
         {notice && (
           <div
             role="status"
@@ -447,6 +602,13 @@ export function AiSettingsPage(): React.JSX.Element {
       </div>
 
       {/* 删除确认：默认勾选删除历史，但允许只删配置、保留历史。 */}
+      <AiLedgerConsentSheet
+        open={ledgerConsentOpen}
+        onAgree={() => void handleAgreeLedgerConsent()}
+        onDecline={() => setLedgerConsentOpen(false)}
+        busy={ledgerConsentBusy}
+      />
+
       <BottomSheet open={deleteOpen} onOpenChange={setDeleteOpen} title="删除配置">
         <div className={SHEET_BODY_SCROLL}>
           <p className="text-sm text-text-main">

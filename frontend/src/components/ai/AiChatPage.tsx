@@ -2,10 +2,12 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowDown, History as HistoryIcon, Loader2, Plus } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowDown, ChevronDown, History as HistoryIcon, Loader2, Plus } from 'lucide-react';
 import { AiComposer } from '@/components/ai/AiComposer';
 import { AiConsentSheet } from '@/components/ai/AiConsentSheet';
 import { AiHistorySheet } from '@/components/ai/AiHistorySheet';
+import { AiLedgerPicker, ledgerRoleLabel } from '@/components/ai/AiLedgerPicker';
 import { AiEditMessageSheet } from '@/components/ai/AiEditMessageSheet';
 import { AiMessageActionPopover } from '@/components/ai/AiMessageActionPopover';
 import { AiMessageBubble } from '@/components/ai/AiMessageBubble';
@@ -18,7 +20,7 @@ import {
   mapAiError,
   type AiErrorDisplay,
 } from '@/lib/ai/ai-error';
-import { AI_CONSENT_VERSION } from '@/lib/ai/consent';
+import { AI_CONSENT_VERSION, AI_LEDGER_CONSENT_VERSION } from '@/lib/ai/consent';
 import { notifyAiChanged } from '@/lib/ai/ai-sync';
 import { createAiMessageId } from '@/lib/ai/id';
 import {
@@ -53,6 +55,13 @@ import { useOfflineStore } from '@/store/offlineStore';
 import { useVisualViewport } from '@/lib/viewport/use-visual-viewport';
 import { useUserAuthStore } from '@/store/userAuthStore';
 import { notifyUserSessionExpired } from '@/lib/api/user-client';
+import { getLedgers } from '@/lib/api/ledger-api';
+import { queryKeys, queryStaleTime } from '@/lib/query/query-config';
+import { switchLedger } from '@/lib/ledger/ledger-switch';
+import { useWorkspaceStore } from '@/store/workspaceStore';
+import { buildCitationUrl } from '@/lib/ai/citation';
+import type { AiCitation, AiLedgerContext } from '@/lib/api/ai-types';
+import type { LedgerSummary } from '@/lib/api/ledger-types';
 import { copyText } from '@/lib/clipboard';
 import type { ChatMessage } from '@/lib/ai/chat-message';
 import type { PopoverAnchor } from '@/lib/ai/popover-position';
@@ -67,6 +76,14 @@ const SUGGESTIONS: readonly string[] = [
   '帮我写一条记账备注',
   '解释一下复式记账',
   '给我一个每月存钱的小计划',
+];
+
+// 账本数据模式的建议问题：只问当前账本，不暗示跨账本或未接入能力。
+const LEDGER_SUGGESTIONS: readonly string[] = [
+  '这个月花了多少？',
+  '餐饮占比多少？',
+  '哪天花得最多？',
+  '找一下超过 500 的支出',
 ];
 
 /**
@@ -90,6 +107,10 @@ function toChatMessage(record: AiMessageRecord): ChatMessage {
             kind: record.errorKind ?? 'unknown',
           }
         : null,
+    citations: record.citations ?? null,
+    toolSummary: record.toolSummary ?? null,
+    dataAsOf: record.dataAsOf ?? null,
+    toolProgress: null,
   };
 }
 
@@ -102,6 +123,11 @@ export function AiChatPage(): React.JSX.Element {
   const consentAgreed = useAiStore((state) => state.consentAgreed);
   const setSummary = useAiStore((state) => state.setSummary);
   const isOnline = useOfflineStore((state) => state.isOnline);
+  const dataAccessEnabled = useAiStore((state) => state.dataAccessEnabled);
+  const includeNotes = useAiStore((state) => state.includeNotes);
+  const currentLedgerId = useWorkspaceStore((state) => state.currentLedgerId);
+  const setCurrentLedgerId = useWorkspaceStore((state) => state.setCurrentLedgerId);
+  const queryClient = useQueryClient();
   // 键盘弹出时 visualViewport 变小：整个对话容器跟着缩短，输入框始终在键盘上方。
   const { keyboardInset } = useVisualViewport();
 
@@ -126,6 +152,31 @@ export function AiChatPage(): React.JSX.Element {
   const [actionAnchor, setActionAnchor] = React.useState<PopoverAnchor | null>(null);
   const [selectionTarget, setSelectionTarget] = React.useState<ChatMessage | null>(null);
   const [editTarget, setEditTarget] = React.useState<ChatMessage | null>(null);
+  const [ledgerPickerOpen, setLedgerPickerOpen] = React.useState(false);
+  const [pendingLedger, setPendingLedger] = React.useState<LedgerSummary | null>(null);
+  const [ledgerContext, setLedgerContext] = React.useState<AiLedgerContext | null>(null);
+  const [ledgerBlocked, setLedgerBlocked] = React.useState(false);
+
+  // 账本列表复用工作区已有 Query，选择器只展示当前用户可访问的账本。
+  const ledgersQuery = useQuery({
+    queryKey: queryKeys.ledgers.list(),
+    queryFn: () => getLedgers(),
+    staleTime: queryStaleTime.ledgers,
+    enabled: Boolean(userId),
+  });
+  const ledgers = ledgersQuery.data?.items ?? [];
+  const sessionLedgerId = session?.ledgerId ?? pendingLedger?.id ?? null;
+  const activeLedgerId = dataAccessEnabled ? sessionLedgerId ?? currentLedgerId : null;
+  const activeLedger = ledgers.find((item) => item.id === activeLedgerId) ?? null;
+  const ledgerUnavailable =
+    dataAccessEnabled && ledgersQuery.isSuccess && Boolean(activeLedgerId) && activeLedger === null;
+  const workspaceMismatch =
+    dataAccessEnabled &&
+    Boolean(session?.ledgerId) &&
+    session?.ledgerId !== currentLedgerId &&
+    messages.length > 0;
+  const generalSessionBlocked =
+    dataAccessEnabled && session !== null && session.ledgerId === null && messages.length > 0;
 
   // refs 用于跨异步回调读取最新值：流式回调、持久化定时器和卸载中止都不应依赖闭包快照。
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
@@ -170,7 +221,10 @@ export function AiChatPage(): React.JSX.Element {
         if (cancelled) return;
         setSettings(record);
         setSessions(sessionList);
-        const latest = sessionList[0];
+        // 数据读取开启时优先恢复最近的账本会话；最新的是第七期通用会话则先进入新的空账本会话。
+        const latest = (record?.dataAccessEnabled ?? false)
+          ? (sessionList.find((item) => item.ledgerId) ?? null)
+          : (sessionList[0] ?? null);
         if (latest) {
           const records = await listAiMessages(userId, latest.sessionId);
           if (cancelled) return;
@@ -210,6 +264,12 @@ export function AiChatPage(): React.JSX.Element {
     if (element) element.scrollTop = element.scrollHeight;
   }, [keyboardInset]);
 
+  // 关闭账本数据读取时中止正在进行的生成/工具调用，保留已生成内容。
+  React.useEffect(() => {
+    if (dataAccessEnabled) return;
+    abortRef.current?.abort();
+  }, [dataAccessEnabled]);
+
 /**
  * 立即把会话和全部消息写入 IndexedDB。
  * 流式过程中按 1s 节流调用；结束、停止、中断和卸载时强制调用一次。写入失败只提示，不阻断当前对话。
@@ -233,6 +293,9 @@ export function AiChatPage(): React.JSX.Element {
             errorTitle: message.error?.title ?? null,
             errorMessage: message.error?.message ?? null,
             errorKind: message.error?.kind ?? null,
+            citations: message.citations,
+            toolSummary: message.toolSummary,
+            dataAsOf: message.dataAsOf,
           };
           await saveAiMessage(record);
         }
@@ -300,6 +363,10 @@ export function AiChatPage(): React.JSX.Element {
         model: currentSettings.model,
         createdAt: new Date().toISOString(),
         error: null,
+        citations: null,
+        toolSummary: null,
+        dataAsOf: null,
+        toolProgress: null,
       };
       const baseMessages = [...context, assistant];
       setMessages(baseMessages);
@@ -315,6 +382,11 @@ export function AiChatPage(): React.JSX.Element {
       let currentModel = currentSettings.model;
       let done = false;
       let errorDisplay: AiErrorDisplay | null = null;
+      let toolSummary: string[] = [];
+      let citations: AiCitation[] | null = null;
+      let dataAsOf: string | null = null;
+      const aiState = useAiStore.getState();
+      const dataMode = aiState.dataAccessEnabled && Boolean(sessionRecord.ledgerId);
 
       const contextResult = buildChatContext(
         requestContext.map((message) => ({ role: message.role, content: message.content })),
@@ -328,11 +400,36 @@ export function AiChatPage(): React.JSX.Element {
             apiKey: currentSettings.apiKey,
             model: currentSettings.model,
             messages: contextResult.messages,
+            // 账本模式必须同时携带 dataAccess 和 ledgerId；通用模式完全不带这三个字段。
+            ...(dataMode && sessionRecord.ledgerId
+              ? {
+                  dataAccess: true,
+                  ledgerId: sessionRecord.ledgerId,
+                  includeNotes: aiState.includeNotes,
+                }
+              : {}),
           },
           {
             signal: controller.signal,
-            onMeta: (model) => {
-              currentModel = model;
+            onMeta: (meta) => {
+              currentModel = meta.model;
+              if (meta.ledger) setLedgerContext(meta.ledger);
+            },
+            onTool: (event) => {
+              if (event.phase === 'done') {
+                toolSummary = [...toolSummary, event.label].slice(-6);
+              }
+              setMessages((previous) =>
+                previous.map((message) => {
+                  if (message.id !== assistantId) return message;
+                  const progress = [...(message.toolProgress ?? [])];
+                  const last = progress[progress.length - 1];
+                  if (event.phase === 'start') progress.push(event);
+                  else if (last && last.phase === 'start') progress[progress.length - 1] = event;
+                  else progress.push(event);
+                  return { ...message, toolProgress: progress.slice(-3) };
+                }),
+              );
             },
             onDelta: (delta) => {
               content += delta;
@@ -343,10 +440,20 @@ export function AiChatPage(): React.JSX.Element {
               );
               schedulePersist(sessionRecord);
             },
-            onDone: () => {
+            onDone: (event) => {
               done = true;
+              citations = event.citations ?? null;
+              dataAsOf = event.dataAsOf ?? null;
+              setMessages((previous) =>
+                previous.map((message) =>
+                  message.id === assistantId
+                    ? { ...message, citations, dataAsOf, toolSummary }
+                    : message,
+                ),
+              );
             },
             onErrorEvent: (event) => {
+              if (event.code === 40311) setLedgerBlocked(true);
               errorDisplay = mapAiError({
                 code: event.code,
                 reason: event.reason,
@@ -363,6 +470,7 @@ export function AiChatPage(): React.JSX.Element {
           errorDisplay = mapAiError({ kind: cause.kind });
           setError(errorDisplay);
         } else if (cause instanceof ApiRequestError) {
+          if (cause.code === 40311) setLedgerBlocked(true);
           errorDisplay = mapAiError({
             code: cause.code,
             httpStatus: cause.status,
@@ -407,6 +515,10 @@ export function AiChatPage(): React.JSX.Element {
                       kind: errorDisplay.kind,
                     }
                   : null,
+                citations,
+                toolSummary: toolSummary.length > 0 ? toolSummary : null,
+                dataAsOf,
+                toolProgress: null,
               }
             : message,
         );
@@ -433,10 +545,25 @@ export function AiChatPage(): React.JSX.Element {
       setNotice('当前对话过长，请新建对话');
       return;
     }
+    if (dataAccessEnabled) {
+      if (ledgersQuery.isLoading) {
+        setNotice('正在读取账本列表，请稍候');
+        return;
+      }
+      if (!activeLedger || ledgerUnavailable || ledgerBlocked) {
+        setError(mapAiError({ code: 40311 }));
+        return;
+      }
+    }
 
     sendingRef.current = true;
     try {
       let sessionRecord = sessionRef.current;
+      // 数据模式开启后，旧通用会话不能继续查询账本；发送时改绑到新的账本会话。
+      if (dataAccessEnabled && sessionRecord && !sessionRecord.ledgerId) {
+        sessionRecord = null;
+        setSession(null);
+      }
       if (!sessionRecord && sessions.length >= AI_SESSION_MAX_COUNT) {
         if (!window.confirm('本地最多保留 50 个会话，继续将删除最早会话，确定吗？')) return;
         const oldest = sessions[sessions.length - 1];
@@ -452,6 +579,9 @@ export function AiChatPage(): React.JSX.Element {
           userId: userId ?? '',
           model: settings.model,
           title: buildSessionTitle(text),
+          ledgerId: dataAccessEnabled ? activeLedger?.id ?? null : null,
+          ledgerName: dataAccessEnabled ? activeLedger?.name ?? null : null,
+          ledgerRole: dataAccessEnabled ? activeLedger?.memberRole ?? null : null,
         });
         setSession(sessionRecord);
         setSessions((previous) => [sessionRecord as AiSessionRecord, ...previous]);
@@ -465,6 +595,10 @@ export function AiChatPage(): React.JSX.Element {
         model: null,
         createdAt: new Date().toISOString(),
         error: null,
+        citations: null,
+        toolSummary: null,
+        dataAsOf: null,
+        toolProgress: null,
       };
       const nextMessages = [...messagesRef.current, userMessage];
       setMessages(nextMessages);
@@ -524,6 +658,11 @@ export function AiChatPage(): React.JSX.Element {
     setInput('');
     setError(null);
     setOmitted(false);
+    setLedgerBlocked(false);
+    setLedgerContext(null);
+    if (dataAccessEnabled) {
+      setPendingLedger(ledgers.find((item) => item.id === currentLedgerId) ?? null);
+    }
     window.setTimeout(() => inputRef.current?.focus(), 0);
   };
 
@@ -532,12 +671,27 @@ export function AiChatPage(): React.JSX.Element {
  */
   const handleSelectSession = async (target: AiSessionRecord): Promise<void> => {
     if (!userId) return;
+    if (target.ledgerId && target.ledgerId !== currentLedgerId) {
+      if (!window.confirm('该对话属于其他账本，继续将切换当前账本，确定吗？')) return;
+      try {
+        await switchLedger({ queryClient, ledgerId: target.ledgerId, currentLedgerId, setCurrentLedgerId });
+      } catch {
+        setError(mapAiError({ code: 40311 }));
+        return;
+      }
+    }
+    const targetLedger = target.ledgerId
+      ? (ledgers.find((item) => item.id === target.ledgerId) ?? null)
+      : null;
     const records = await listAiMessages(userId, target.sessionId);
     setSession(target);
+    setPendingLedger(targetLedger);
+    setLedgerContext(null);
     setMessages(records.map(toChatMessage));
     setHistoryOpen(false);
     setError(null);
     setOmitted(false);
+    setLedgerBlocked(false);
   };
 
 /**
@@ -673,7 +827,7 @@ export function AiChatPage(): React.JSX.Element {
         version: AI_CONSENT_VERSION,
         agreedAt: new Date().toISOString(),
       });
-      setSummary(await loadAiSummary(userId, AI_CONSENT_VERSION));
+      setSummary(await loadAiSummary(userId, AI_CONSENT_VERSION, AI_LEDGER_CONSENT_VERSION));
       notifyAiChanged(userId, 'consent-changed');
       setConsentDismissed(false);
     } catch {
@@ -681,6 +835,60 @@ export function AiChatPage(): React.JSX.Element {
     } finally {
       setConsentBusy(false);
     }
+  };
+
+/** 选择账本：非空对话先确认，确认后保存旧会话并开始绑定新账本的新对话。 */
+  const handleSelectLedger = async (ledger: LedgerSummary): Promise<void> => {
+    if (streaming) return;
+    if (ledger.id === activeLedgerId) {
+      setLedgerPickerOpen(false);
+      return;
+    }
+    if (messagesRef.current.length > 0) {
+      const confirmed = window.confirm(
+        '切换账本将开始新对话，当前对话会保留在历史中。确定继续吗？',
+      );
+      if (!confirmed) return;
+    }
+    try {
+      await switchLedger({
+        queryClient,
+        ledgerId: ledger.id,
+        currentLedgerId,
+        setCurrentLedgerId,
+      });
+    } catch {
+      setError(mapAiError({ code: 40311 }));
+      return;
+    }
+    setPendingLedger(ledger);
+    setSession(null);
+    setMessages([]);
+    setInput('');
+    setError(null);
+    setLedgerContext(null);
+    setOmitted(false);
+    setLedgerBlocked(false);
+    setLedgerPickerOpen(false);
+  };
+
+/** 点击引用：先确保工作区账本与引用一致，再带 filters/billId 跳到账本页。 */
+  const handleCitationClick = async (citation: AiCitation): Promise<void> => {
+    if (!userId) return;
+    if (citation.ledgerId !== currentLedgerId) {
+      try {
+        await switchLedger({
+          queryClient,
+          ledgerId: citation.ledgerId,
+          currentLedgerId,
+          setCurrentLedgerId,
+        });
+      } catch {
+        setError(mapAiError({ code: 40311 }));
+        return;
+      }
+    }
+    router.push(buildCitationUrl(citation));
   };
 
   // 记录用户是否仍跟随底部；距离底部超过阈值时显示“回到底部”按钮。
@@ -713,17 +921,31 @@ export function AiChatPage(): React.JSX.Element {
   if (!aiEnabled || !hasConfig) return <></>;
 
   const modelName = settings?.model ?? '未配置模型';
+  const ledgerDisplayName = ledgerContext?.name ?? activeLedger?.name ?? session?.ledgerName ?? null;
+  const ledgerRole = ledgerContext?.role ?? activeLedger?.memberRole ?? session?.ledgerRole ?? null;
   // 首次进入或版本升级时自动展示隐私说明；“暂不使用”只在本次页面会话内收起。
   const consentOpen = aiEnabled && !consentAgreed && !consentDismissed;
 
+  const ledgerAttention =
+    dataAccessEnabled &&
+    (!activeLedger || ledgerUnavailable || ledgerBlocked || generalSessionBlocked || workspaceMismatch);
   const disabledReason = !isOnline
     ? '当前离线，联网后可发送'
     : !consentAgreed
       ? '请先阅读并同意隐私说明'
       : !settings
         ? '正在读取配置'
-        : null;
-  const composerDisabled = !consentAgreed || !isOnline || !settings || streaming;
+        : ledgerUnavailable || ledgerBlocked
+          ? '当前账本不可用，请选择其他账本'
+          : generalSessionBlocked
+            ? '该对话为通用对话，请新建账本对话后继续'
+            : workspaceMismatch
+              ? '工作区已切换，请开始新的账本对话'
+              : dataAccessEnabled && !activeLedger
+                ? '没有可用账本，请先创建或加入账本'
+                : null;
+  const composerDisabled =
+    !consentAgreed || !isOnline || !settings || streaming || ledgerAttention;
 
   // 主体为三段式：固定顶部、可滚动消息区、固定输入区；高度已扣除底栏/顶部导航。
   return (
@@ -737,6 +959,26 @@ export function AiChatPage(): React.JSX.Element {
           <p className="truncate text-xs text-text-tertiary" title={modelName}>
             {modelName}
           </p>
+          {dataAccessEnabled ? (
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setLedgerPickerOpen(true)}
+                className="flex min-w-0 items-center gap-1 rounded-md bg-app-card-subtle px-1.5 py-0.5 text-xs font-medium text-text-main"
+                aria-label="切换账本"
+              >
+                <span className="truncate">{ledgerDisplayName ?? '选择账本'}</span>
+                <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
+              </button>
+              {ledgerRole && (
+                <span className="shrink-0 text-[11px] text-text-tertiary">
+                  {ledgerRoleLabel(ledgerRole)} · 只读
+                </span>
+              )}
+            </div>
+          ) : (
+            <p className="mt-0.5 text-[11px] text-text-tertiary">通用对话</p>
+          )}
         </div>
         <Button
           type="button"
@@ -777,6 +1019,42 @@ export function AiChatPage(): React.JSX.Element {
           </button>
         </div>
       )}
+      {(ledgerUnavailable || ledgerBlocked) && (
+        <div className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700" role="alert">
+          <span>当前账本不可用或已失去访问权限，只能查看历史。</span>
+          <button
+            type="button"
+            className="shrink-0 font-medium text-primary"
+            onClick={() => setLedgerPickerOpen(true)}
+          >
+            选择账本
+          </button>
+        </div>
+      )}
+      {workspaceMismatch && (
+        <div className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">
+          <span>当前工作区已切换，该对话仍绑定原账本。</span>
+          <button
+            type="button"
+            className="shrink-0 font-medium text-primary"
+            onClick={() => void handleNewChat()}
+          >
+            开始新对话
+          </button>
+        </div>
+      )}
+      {generalSessionBlocked && (
+        <div className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">
+          <span>该对话为通用对话，不能直接查询账本。</span>
+          <button
+            type="button"
+            className="shrink-0 font-medium text-primary"
+            onClick={() => void handleNewChat()}
+          >
+            新建账本对话
+          </button>
+        </div>
+      )}
       {storageFailed && (
         <p className="mx-4 mb-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700" role="status">
           本地历史保存失败，关闭页面后可能丢失。
@@ -804,7 +1082,7 @@ export function AiChatPage(): React.JSX.Element {
               已连接 {modelName}。本期先支持通用对话，账本数据问答将在后续版本开放。
             </p>
             <div className="flex w-full max-w-sm flex-col gap-2">
-              {SUGGESTIONS.map((suggestion) => (
+              {(dataAccessEnabled ? LEDGER_SUGGESTIONS : SUGGESTIONS).map((suggestion) => (
                 <button
                   key={suggestion}
                   type="button"
@@ -837,6 +1115,7 @@ export function AiChatPage(): React.JSX.Element {
               streaming={streaming}
               onOpenActions={handleOpenActions}
               onRetry={handleRetry}
+              onCitationClick={(citation) => void handleCitationClick(citation)}
             />
           ))
         )}
@@ -867,6 +1146,22 @@ export function AiChatPage(): React.JSX.Element {
                 onClick={() => notifyUserSessionExpired()}
               >
                 重新登录
+              </button>
+            ) : error.kind === 'ledger-unavailable' ? (
+              <button
+                type="button"
+                className="mt-1 font-medium text-primary"
+                onClick={() => setLedgerPickerOpen(true)}
+              >
+                选择其他账本
+              </button>
+            ) : error.kind === 'model-tools-unsupported' ? (
+              <button
+                type="button"
+                className="mt-1 font-medium text-primary"
+                onClick={() => router.push('/user/assistant/settings')}
+              >
+                去设置更换模型
               </button>
             ) : error.retryable ? (
               <button type="button" className="mt-1 font-medium text-primary" onClick={handleRetry}>
@@ -928,6 +1223,13 @@ export function AiChatPage(): React.JSX.Element {
           }}
         />
       )}
+      <AiLedgerPicker
+        open={ledgerPickerOpen}
+        ledgers={ledgers}
+        currentLedgerId={activeLedgerId ?? currentLedgerId}
+        onOpenChange={setLedgerPickerOpen}
+        onSelect={(ledger) => void handleSelectLedger(ledger)}
+      />
       <AiTextSelectionSheet
         open={selectionTarget !== null}
         text={selectionTarget?.content ?? ''}

@@ -17,6 +17,10 @@ export type AiErrorKind =
   | 'key-invalid'
   | 'models-unsupported'
   | 'model-missing'
+  | 'ledger-unavailable'
+  | 'tool-failed'
+  | 'tool-timeout'
+  | 'model-tools-unsupported'
   | 'context-too-long'
   | 'content-filtered'
   | 'invalid-request'
@@ -246,6 +250,62 @@ export function mapAiError(input: AiErrorInput): AiErrorDisplay {
         message: '请检查输入内容，或新建对话后重试。',
         action: '修改后重试',
         retryable: false,
+      };
+    case 40075:
+      return {
+        kind: 'invalid-request',
+        title: '账本数据配置不完整',
+        message: '请检查数据读取开关和账本选择后重试。',
+        action: '去设置检查',
+        retryable: false,
+      };
+    case 40311:
+      return {
+        kind: 'ledger-unavailable',
+        title: '当前账本不可用',
+        message: '你可能已被移出账本，或账本已删除；只能查看历史。',
+        action: '选择其他账本',
+        retryable: false,
+      };
+    case 40084:
+      return {
+        kind: 'invalid-request',
+        title: '查询范围过大',
+        message: '请缩小时间范围、分类或关键词后重试。',
+        action: '缩小范围',
+        retryable: false,
+      };
+    case 42903:
+      return {
+        kind: 'rate-limited',
+        title: '账本查询过于频繁',
+        message: withRetryWait('请稍后再试', input.retryAfterSeconds),
+        action: '稍后重试',
+        retryable: true,
+      };
+    case 50212:
+      return {
+        kind: 'model-tools-unsupported',
+        title: '当前模型不支持账本数据查询',
+        message: '通用对话仍可使用；账本问题需要支持工具调用的模型。',
+        action: '去设置更换模型',
+        retryable: false,
+      };
+    case 50213:
+      return {
+        kind: 'tool-failed',
+        title: '账本查询失败',
+        message: '本次查询没有完成，已生成的内容已保留。',
+        action: '重试或缩小范围',
+        retryable: true,
+      };
+    case 50405:
+      return {
+        kind: 'tool-timeout',
+        title: '账本查询超时',
+        message: '单次查询超时，未返回数据。',
+        action: '重试',
+        retryable: true,
       };
     case 40074:
       return {

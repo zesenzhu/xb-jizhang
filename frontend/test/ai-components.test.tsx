@@ -80,11 +80,16 @@ const assistantMarkup = renderToStaticMarkup(
       model: 'deepseek-chat',
       createdAt: '2026-12-08T10:00:00.000Z',
       error: null,
+      citations: null,
+      toolSummary: null,
+      dataAsOf: null,
+      toolProgress: null,
     },
     isLast: true,
     streaming: false,
     onOpenActions: () => undefined,
     onRetry: () => undefined,
+    onCitationClick: () => undefined,
   }),
 );
 assert.match(assistantMarkup, /aria-label="复制回答"/);
@@ -100,11 +105,16 @@ const userMarkup = renderToStaticMarkup(
       model: null,
       createdAt: '2026-12-08T10:00:00.000Z',
       error: null,
+      citations: null,
+      toolSummary: null,
+      dataAsOf: null,
+      toolProgress: null,
     },
     isLast: true,
     streaming: false,
     onOpenActions: () => undefined,
     onRetry: () => undefined,
+    onCitationClick: () => undefined,
   }),
 );
 assert.match(userMarkup, /我的消息，长按打开操作/);

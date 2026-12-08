@@ -38,6 +38,41 @@ export interface AiTestResponse {
   checkedBy: AiTestCheckedBy;
 }
 
+/** 数据模式下服务端回显的账本上下文；不含账本 ID。 */
+export interface AiLedgerContext {
+  name: string;
+  currency: string;
+  timezone: string;
+  role: 'OWNER' | 'EDITOR' | 'VIEWER';
+  readonly: boolean;
+}
+
+/** 服务端生成的引用；前端只负责展示和按 filters 跳转，不能自行拼接。 */
+export interface AiCitation {
+  id: string;
+  label: string;
+  ledgerId: string;
+  target: 'transactions' | 'transaction';
+  filters: {
+    startAt: string | null;
+    endAt: string | null;
+    type: 'EXPENSE' | 'INCOME' | null;
+    categoryId: string | null;
+    categoryRootId: string | null;
+    uncategorized: boolean | null;
+    accountId: string | null;
+    payerId: string | null;
+    keyword: string | null;
+  };
+  transactionId: string | null;
+}
+
+/** 工具进度事件；label 是服务端生成的用户可读文案。 */
+export interface AiToolProgressEvent {
+  phase: 'start' | 'done' | 'error';
+  label: string;
+}
+
 /**
  * 发送给后端的单条对话消息。
  * content 由前端先做输入上限校验，后端仍会做 8000/16000 字符的硬校验。
@@ -69,6 +104,10 @@ export interface AiTestRequest extends AiModelsRequest {
 export interface AiChatRequest extends AiModelsRequest {
   model: string;
   messages: AiChatMessageInput[];
+  /** 仅账本数据模式发送；通用对话不携带这三个字段。 */
+  dataAccess?: boolean;
+  ledgerId?: string;
+  includeNotes?: boolean;
 }
 
 /**
@@ -82,9 +121,20 @@ export type AiChatErrorReason = 'context_length' | 'content_filter' | 'invalid_r
  * 页面只消费这四种事件，不接触 OpenAI 原始分片；流开始后的错误也走 error 事件。
  */
 export type AiChatStreamEvent =
-  | { type: 'meta'; model: string }
+  | {
+      type: 'meta';
+      model: string;
+      dataMode?: boolean;
+      ledger?: AiLedgerContext;
+    }
+  | { type: 'tool'; phase: AiToolProgressEvent['phase']; label: string }
   | { type: 'delta'; content: string }
-  | { type: 'done'; finishReason: string | null }
+  | {
+      type: 'done';
+      finishReason: string | null;
+      citations?: AiCitation[];
+      dataAsOf?: string;
+    }
   | {
       type: 'error';
       code: number;

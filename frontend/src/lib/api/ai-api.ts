@@ -103,9 +103,10 @@ export async function testAiConnection(input: AiTestRequest): Promise<AiTestResp
  * meta 记录实际模型；delta 追加文本；done 结束；error 事件结束并按业务码提示。
  */
 export interface AiStreamHandlers {
-  onMeta?: (model: string) => void;
+  onMeta?: (event: Extract<AiChatStreamEvent, { type: 'meta' }>) => void;
+  onTool?: (event: Extract<AiChatStreamEvent, { type: 'tool' }>) => void;
   onDelta?: (content: string) => void;
-  onDone?: (finishReason: string | null) => void;
+  onDone?: (event: Extract<AiChatStreamEvent, { type: 'done' }>) => void;
   onErrorEvent?: (event: Extract<AiChatStreamEvent, { type: 'error' }>) => void;
 }
 
@@ -292,7 +293,10 @@ export async function streamAiChat(
 
           switch (event.type) {
             case 'meta':
-              options.onMeta?.(event.model);
+              options.onMeta?.(event);
+              break;
+            case 'tool':
+              options.onTool?.(event);
               break;
             case 'delta':
               gotDelta = true;
@@ -300,7 +304,7 @@ export async function streamAiChat(
               break;
             case 'done':
               finished = true;
-              options.onDone?.(event.finishReason);
+              options.onDone?.(event);
               return;
             case 'error':
               finished = true;

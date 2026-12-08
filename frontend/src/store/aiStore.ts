@@ -28,6 +28,9 @@ const emptySummary: AiSummary = {
   hasConfig: false,
   model: null,
   consentAgreed: false,
+  dataAccessEnabled: false,
+  includeNotes: false,
+  ledgerConsentAgreed: false,
 };
 
 /**

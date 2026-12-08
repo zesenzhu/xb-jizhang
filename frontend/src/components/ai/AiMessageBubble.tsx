@@ -2,9 +2,12 @@
 
 import * as React from 'react';
 import { Check, Copy, Loader2, RotateCcw } from 'lucide-react';
+import { AiCitationList } from '@/components/ai/AiCitationList';
+import { AiToolProgress } from '@/components/ai/AiToolProgress';
 import { MarkdownMessage } from '@/components/ai/MarkdownMessage';
 import { copyText } from '@/lib/clipboard';
 import type { ChatMessage } from '@/lib/ai/chat-message';
+import type { AiCitation } from '@/lib/api/ai-types';
 import type { PopoverAnchor } from '@/lib/ai/popover-position';
 import { triggerHaptic } from '@/lib/haptics';
 import { cn } from '@/lib/utils';
@@ -17,6 +20,8 @@ export interface AiMessageBubbleProps {
   onOpenActions: (message: ChatMessage, anchor: PopoverAnchor) => void;
   /** 最后一条失败消息的快捷重试。 */
   onRetry: () => void;
+  /** 点击服务端引用时切换账本并跳转下钻。 */
+  onCitationClick: (citation: AiCitation) => void;
 }
 
 const STATUS_LABEL: Partial<Record<ChatMessage['status'], string>> = {
@@ -46,6 +51,7 @@ export function AiMessageBubble({
   streaming,
   onOpenActions,
   onRetry,
+  onCitationClick,
 }: AiMessageBubbleProps): React.JSX.Element {
   const isUser = message.role === 'user';
   const [copied, setCopied] = React.useState(false);
@@ -178,6 +184,7 @@ export function AiMessageBubble({
           <p className="whitespace-pre-wrap break-words">{message.content}</p>
         ) : (
           <>
+            <AiToolProgress steps={message.toolProgress} summary={message.toolSummary} />
             {message.content.length > 0 ? (
               <MarkdownMessage content={message.content} />
             ) : message.status === 'streaming' ? (
@@ -198,6 +205,9 @@ export function AiMessageBubble({
               <p className="mt-1.5 text-xs text-rose-600">
                 {message.error.title}：{message.error.message}
               </p>
+            )}
+            {message.citations && message.citations.length > 0 && (
+              <AiCitationList citations={message.citations} onSelect={onCitationClick} />
             )}
           </>
         )}
@@ -224,6 +234,9 @@ export function AiMessageBubble({
             </span>
           )}
           <span>{formatTime(message.createdAt)}</span>
+          {message.dataAsOf && (
+            <span>数据截至 {formatTime(message.dataAsOf)}</span>
+          )}
           {isLast && !streaming && message.status !== 'complete' && (
             <button
               type="button"

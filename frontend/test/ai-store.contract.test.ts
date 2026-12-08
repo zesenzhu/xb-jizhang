@@ -11,6 +11,9 @@ import { useAiStore } from '../src/store/aiStore';
   assert.equal(state.hasConfig, false);
   assert.equal(state.model, null);
   assert.equal(state.consentAgreed, false);
+  assert.equal(state.dataAccessEnabled, false);
+  assert.equal(state.includeNotes, false);
+  assert.equal(state.ledgerConsentAgreed, false);
   assert.equal('apiKey' in state, false);
 }
 
@@ -21,12 +24,18 @@ import { useAiStore } from '../src/store/aiStore';
     hasConfig: true,
     model: 'deepseek-chat',
     consentAgreed: false,
+    dataAccessEnabled: true,
+    includeNotes: false,
+    ledgerConsentAgreed: true,
   });
   const state = useAiStore.getState();
   assert.equal(state.status, 'ready');
   assert.equal(state.enabled, true);
   assert.equal(state.model, 'deepseek-chat');
   assert.equal(state.consentAgreed, false);
+  assert.equal(state.dataAccessEnabled, true);
+  assert.equal(state.includeNotes, false);
+  assert.equal(state.ledgerConsentAgreed, true);
   assert.equal('apiKey' in state, false);
 }
 

@@ -31,6 +31,7 @@ import {
   type BillFilterLabels,
 } from '@/lib/bill/bill-filters';
 import { parseBillDrilldown, toBillFilterFromDrilldown } from '@/lib/bill/bill-drilldown';
+import { readBillIdParam } from '@/lib/ai/citation';
 import { queryKeys, queryStaleTime } from '@/lib/query/query-config';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import { Button } from '@/components/ui/button';
@@ -111,7 +112,10 @@ function BillPageLedger({ currentLedgerId, searchParams }: BillPageLedgerProps):
   );
   const [createOpen, setCreateOpen] = React.useState(false);
   const [filterOpen, setFilterOpen] = React.useState(false);
-  const [detailBillId, setDetailBillId] = React.useState<string | null>(null);
+  // AI 引用可带 billId 直达单笔详情；非法值忽略，按普通列表展示。
+  const [detailBillId, setDetailBillId] = React.useState<string | null>(() =>
+    readBillIdParam(searchParams.get('billId')),
+  );
   const [detailAction, setDetailAction] = React.useState<'view' | 'edit' | 'delete'>('view');
   const [copyInitialValues, setCopyInitialValues] = React.useState<BillFormState | null>(null);
   const [copyingBillId, setCopyingBillId] = React.useState<string | null>(null);

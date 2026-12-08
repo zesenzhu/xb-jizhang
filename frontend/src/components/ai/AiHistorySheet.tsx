@@ -89,7 +89,8 @@ export function AiHistorySheet({
                     </span>
                     <span className="mt-0.5 flex items-center gap-1 text-[11px] text-text-tertiary">
                       <MessageSquare size={11} aria-hidden="true" />
-                      {session.messageCount} 条 · {formatUpdatedAt(session.updatedAt)}
+                      {session.ledgerName ?? '通用对话'} · {session.messageCount} 条 ·{' '}
+                      {formatUpdatedAt(session.updatedAt)}
                     </span>
                   </button>
                   <button

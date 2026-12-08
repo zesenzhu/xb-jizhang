@@ -80,4 +80,62 @@ assert.equal(parseChatEvent({ event: 'delta', data: '{"content":""}' }), null);
 assert.equal(parseChatEvent({ event: 'ping', data: '{}' }), null);
 assert.equal(parseChatEvent({ event: 'error', data: '{"message":"x"}' }), null);
 
+// 第八期：账本上下文、工具进度和引用。
+assert.deepEqual(
+  parseChatEvent({
+    event: 'meta',
+    data: JSON.stringify({
+      model: 'deepseek-chat',
+      dataMode: true,
+      ledger: { name: '家庭账本', currency: 'CNY', timezone: 'Asia/Shanghai', role: 'OWNER', readonly: true },
+    }),
+  }),
+  {
+    type: 'meta',
+    model: 'deepseek-chat',
+    dataMode: true,
+    ledger: { name: '家庭账本', currency: 'CNY', timezone: 'Asia/Shanghai', role: 'OWNER', readonly: true },
+  },
+);
+assert.deepEqual(
+  parseChatEvent({ event: 'tool', data: '{"phase":"start","label":"正在查询本月统计…"}' }),
+  { type: 'tool', phase: 'start', label: '正在查询本月统计…' },
+);
+assert.equal(parseChatEvent({ event: 'tool', data: '{"phase":"bad","label":"x"}' }), null);
+
+const done = parseChatEvent({
+  event: 'done',
+  data: JSON.stringify({
+    finishReason: 'stop',
+    dataAsOf: '2026-12-08T07:30:00.000Z',
+    citations: [
+      {
+        id: 'cite_1',
+        label: '2026 年 12 月支出统计',
+        ledgerId: 'ledger-1',
+        target: 'transactions',
+        filters: {
+          startAt: '2026-12-01T00:00:00.000Z',
+          endAt: '2027-01-01T00:00:00.000Z',
+          type: 'EXPENSE',
+          categoryId: null,
+          categoryRootId: null,
+          uncategorized: null,
+          accountId: null,
+          payerId: null,
+          keyword: null,
+        },
+        transactionId: null,
+      },
+      { id: 1, label: 'bad' },
+    ],
+  }),
+});
+assert.equal(done?.type, 'done');
+if (done?.type === 'done') {
+  assert.equal(done.citations?.length, 1);
+  assert.equal(done.citations?.[0]?.target, 'transactions');
+  assert.equal(done.dataAsOf, '2026-12-08T07:30:00.000Z');
+}
+
 console.log('ai sse parser passed');

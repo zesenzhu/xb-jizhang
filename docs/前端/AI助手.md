@@ -2,7 +2,7 @@
 title: AI 助手
 type: ui
 status: implemented
-version: 0.7
+version: 0.8
 owner: 小宝
 updatedAt: 2026-12-08
 related:
@@ -10,6 +10,7 @@ related:
   - ./我的页面.md
   - ../迭代/第七期AI助手接入/产品需求.md
   - ../迭代/第七期AI助手接入/前端技术方案.md
+  - ../迭代/第八期AI账本数据问答/前端技术方案.md
   - ../architecture/前端应用架构.md
   - ../architecture/前端离线与本地缓存设计.md
   - ../ui/页面与布局规范.md
@@ -17,7 +18,7 @@ related:
 
 # AI 助手
 
-第七期新增的模块，由设置页 `/user/assistant/settings` 与对话页 `/user/assistant` 组成。只做用户自带模型的通用对话，不读取账本数据。
+第七期新增、第八期扩展的模块，由设置页 `/user/assistant/settings` 与对话页 `/user/assistant` 组成。第七期为用户自带模型的通用对话；第八期在用户显式同意后，通过服务端只读工具查询当前账本。
 
 ## 1. 页面结构与布局
 
@@ -53,6 +54,12 @@ related:
 │ 搜索模型（列表超过 10 个时出现）       │
 │ 列表不可用时可直接输入模型名称         │
 │                                      │
+│ 允许 AI 读取账本数据            [ ○ ] │
+│ 开启后可询问当前账本收支与明细         │
+│                                      │
+│ 允许 AI 读取账单备注            [ ○ ] │
+│ 仅在数据读取开启时可用                 │
+│                                      │
 │ [测试连接]                            │
 │ [保存并测试]          [删除配置]      │
 └──────────────────────────────────────┘
@@ -61,6 +68,8 @@ related:
 - 内容宽度 `max-w-md mx-auto`，横向 `px-4`，底部 `pb-[calc(4rem+env(safe-area-inset-bottom))]`。
 - 字段只占一列；错误提示在字段下方，不用 toast 承载关键错误。
 - 页面不出现图片能力、推理等级、温度、最大 token 等高级选项。
+- 第八期：数据读取开关依赖“AI 已启用 + 有效配置”；首次开启先展示账本数据专用说明，同意后才写入；备注开关依赖数据读取开启，关闭数据读取时一并关闭备注。
+- 数据读取和备注开关只写本机并广播，不走“测试连接”；设置页提示账本问答需要模型支持工具调用。
 
 ### 1.3 对话页 `/user/assistant`
 
@@ -69,6 +78,7 @@ related:
 ```text
 ┌──────────────────────────────────────┐
 │ AI 助手   deepseek-chat    [历史] [新建]│  固定顶部
+│ [家庭账本 ▾] 所有者 · 只读            │  数据模式
 ├──────────────────────────────────────┤
 │  已连接 deepseek-chat。本期先支持通用  │
 │  对话，账本数据问答将在后续版本开放。   │
@@ -91,6 +101,8 @@ related:
 | 中部 | 空状态、建议问题、消息列表、错误气泡 | `flex-1 min-h-0 overflow-y-auto`；批量消息按时间正序 |
 | 底部 | 输入框、字数、发送/停止、免责声明 | `shrink-0`，含安全区；生成中发送禁用，停止按钮可用 |
 
+数据读取关闭时顶部显示“通用对话”；开启时显示账本名、角色和“只读”，点击可切换账本。
+
 高度按 `100dvh` 减去底部主导航（移动端）或顶部主导航（桌面端）计算，输入区紧贴底栏上方；键盘弹出时按 visualViewport 的键盘占位缩短容器，不使用额外的底部安全区留白。
 
 ### 1.4 浮层
@@ -111,15 +123,17 @@ related:
 | 获取模型 | `POST /api/ai/models` | 请求体 `{ baseUrl, apiKey }`；响应 `data: { baseUrl, models: string[] }`，`baseUrl` 为服务端归一化地址；Key 只走请求体 |
 | 测试连接 | `POST /api/ai/test` | 请求体 `{ baseUrl, apiKey, model }`；响应 `data: { ok, baseUrl, model, checkedBy: 'models' \| 'chat' }` |
 | 对话 | `POST /api/ai/chat`（SSE） | 请求体 `{ baseUrl, apiKey, model, messages }`；`messages` 只允许 `user`/`assistant`，1–40 条，最后一条必须是 `user`；固定系统提示词由后端注入 |
+| 账本数据对话 | `POST /api/ai/chat`（SSE） | 数据模式额外携带 `dataAccess: true`、`ledgerId`、`includeNotes`；通用对话不发送这三个字段 |
 | 刷新会话 | `POST /auth/refresh` | 仅本服务登录态 401（`40101`）时单飞刷新一次，失败提示重新登录 |
 
 SSE 事件（`text/event-stream`）：
 
 | 事件 | 数据 | 前端处理 |
 | --- | --- | --- |
-| `meta` | `{ model }` | 记录实际模型，显示在消息元数据 |
+| `meta` | `{ model, dataMode?, ledger? }` | 记录模型；数据模式回显账本名称、币种、时区、角色、只读，不展示 ID |
 | `delta` | `{ content }` | 追加文本 |
-| `done` | `{ finishReason }` | 结束生成；`content_filter` 不会出现 `done` |
+| `tool` | `{ phase: 'start' \| 'done' \| 'error', label }` | 展示工具查询进度，只显示服务端 label |
+| `done` | `{ finishReason, citations?, dataAsOf? }` | 结束生成；数据模式附带来源引用与数据截止时间 |
 | `error` | `{ code, message, retryAfterSeconds, reason }` | 结束流并按业务码展示；HTTP 仍为 200 |
 | `: ping` | 注释行 | 忽略 |
 
@@ -129,14 +143,15 @@ SSE 事件（`text/event-stream`）：
 
 | Object Store | 键 | 内容 |
 | --- | --- | --- |
-| `ai-settings` | `userId` | `{ baseUrl, model, apiKey, enabled, lastTestedAt, savedAt }` |
-| `ai-consent` | `userId` | `{ version, agreedAt }` |
-| `ai-sessions` | `${userId}:${sessionId}` | `{ title, model, createdAt, updatedAt, messageCount }` |
-| `ai-messages` | `${userId}:${sessionId}:${messageId}` | `{ seq, role, content, status, model, createdAt }` |
+| `ai-settings` | `userId` | `{ baseUrl, model, apiKey, enabled, lastTestedAt, savedAt, dataAccessEnabled?, includeNotes? }` |
+| `ai-consent` | `userId` | `{ version, agreedAt, ledgerVersion?, ledgerAgreedAt? }` |
+| `ai-sessions` | `${userId}:${sessionId}` | `{ title, model, createdAt, updatedAt, messageCount, ledgerId?, ledgerName?, ledgerRole? }` |
+| `ai-messages` | `${userId}:${sessionId}:${messageId}` | `{ seq, role, content, status, model, createdAt, citations?, toolSummary?, dataAsOf? }` |
 
 - 配置、同意、会话、消息都按 `userId` 隔离；退出登录清除配置与历史，保留同意记录。
 - 不使用 TanStack Query 缓存 AI 数据；`aiStore` 只保存启用摘要，不保存 Key。
 - 会话与消息的写入节流 1s；结束、停止、中断、卸载时强制落库。
+- 第八期字段全部可选，旧会话没有账本字段时按“通用对话”处理，不升级数据库版本。
 
 ### 2.3 缓存键与失效
 
@@ -182,6 +197,13 @@ SSE 事件（`text/event-stream`）：
 | `40071`/`40072`/`40073` | 地址无效/仅支持 HTTPS/无法解析 | 修改地址 |
 | `40001` | 请求内容未通过服务端校验 | 检查输入或新建对话后重试 |
 | `40074` | 对话消息不符合约定 | 新建对话或删减输入 |
+| `40075` | 账本数据配置不完整 | 检查数据读取开关和账本选择 |
+| `40311` | 当前账本不可用/已失去权限 | 选择其他账本；历史只读 |
+| `40084` | 工具查询次数或轮次超限 | 缩小时间/分类/关键词 |
+| `42903` | 账本查询过于频繁（含等待秒数） | 稍后重试 |
+| `50212` | 当前模型不支持账本数据查询 | 去设置更换支持工具调用的模型 |
+| `50213` | 账本查询失败 | 重试或缩小范围 |
+| `50405` | 账本查询超时 | 重试 |
 | `40101` | 登录状态失效（access 被拒且 refresh 失败） | 重新登录；失败原因保留在消息气泡中 |
 | `41301` | 请求体过大 | 删减上下文 |
 | `42901`/`42902` | 请求过于频繁或额度不足（含等待秒数） | 稍后重试，不自动重试 |
@@ -216,6 +238,22 @@ SSE 事件（`text/event-stream`）：
 | 震动反馈 | 长按打开浮层时调用 Vibration API 10ms；Android/Chrome 生效，iOS Safari 与 PWA 不支持标准 Web 震动，无震动但功能不受影响 |
 
 修改/重新生成会同步删除 IndexedDB 中从该位置开始的旧消息，避免旧回复在下一次打开会话时残留。
+
+### 3.2.2 账本数据问答
+
+| 场景 | 行为 |
+| --- | --- |
+| 数据读取关闭 | 顶部“通用对话”，不显示账本选择器；请求不携带账本字段 |
+| 数据读取开启 | 顶部显示账本名、角色、只读；首次进入优先恢复最近的账本会话 |
+| 账本切换 | 空对话直接切换；非空对话确认“开始新对话，旧对话保留在历史”；确认后切换工作区并清空当前消息 |
+| 工作区在页面外切换 | 进入页面时若会话账本与工作区不同，提示差异；用户可开始新账本对话或选择账本 |
+| 打开其他账本历史 | 先确认，再复用 `switchLedger` 切换工作区后打开；取消不打开 |
+| 失去账本权限 | 历史仍可读，输入区禁用并提示；`40311` 不继续查询 |
+| 通用历史 + 数据读取开启 | 输入区禁用并提示新建账本对话，旧通用对话不回填当前账本 |
+| 查询进度 | `tool` 事件只显示服务端 label；历史只保留“已查询”摘要 |
+| 回答引用 | 正文下方显示来源列表；点击先切工作区，再带 filters 跳账本页；单笔引用带 `billId` 打开详情 |
+| 数据截止 | 显示“数据截至 HH:mm”；引用只来自 `done.citations` |
+| 模型不支持工具 | `50212` 提示更换支持工具调用的模型，不降级为全量摘要 |
 
 ### 3.3 Markdown 与安全
 
@@ -306,7 +344,11 @@ SSE 事件（`text/event-stream`）：
 | `MarkdownMessage` | 新建 | 受限 Markdown 安全渲染 |
 | `AiComposer` | 新建 | 多行输入、字数、发送/停止 |
 | `AiConsentSheet` | 新建 | 隐私说明与同意 |
-| `AiHistorySheet` | 新建 | 会话列表、删除、清空、上限确认 |
+| `AiHistorySheet` | 新建 | 会话列表、账本名称、删除、清空、上限确认 |
+| `AiLedgerPicker` | 新建 | 账本选择、角色和只读标识 |
+| `AiLedgerConsentSheet` | 新建 | 第八期账本数据说明与同意 |
+| `AiToolProgress` | 新建 | 工具查询进度与历史摘要 |
+| `AiCitationList` | 新建 | 服务端引用来源与下钻入口 |
 
 纯逻辑模块：`lib/ai/normalize-base-url.ts`、`lib/ai/sse.ts`、`lib/ai/markdown.ts`、`lib/ai/session-title.ts`、`lib/ai/limits.ts`、`lib/ai/ai-error.ts`；存储模块 `lib/offline/ai-storage.ts`；状态 `store/aiStore.ts`。
 
@@ -328,6 +370,12 @@ SSE 事件（`text/event-stream`）：
 - [ ] 长按/右键/键盘可打开消息操作面板；生成中禁用修改和重新生成
 - [ ] 用户消息可修改并重新生成，确认后删除后续对话且旧消息不残留
 - [ ] 助手消息左下方常驻复制，长按可复制/选择文本/重新生成
+- [ ] 数据读取默认关闭；首次开启必须同意第八期说明，拒绝保持关闭
+- [ ] 数据开关关闭时请求不携带账本字段；开启时同时携带 dataAccess/ledgerId/includeNotes
+- [ ] 账本选择器只显示可访问账本，展示角色与只读；切换非空对话需确认并新建
+- [ ] 历史列表显示账本名称；跨账本打开先确认再切工作区；失去权限只读
+- [ ] 查询进度只显示服务端 label；引用点击先切账本再下钻，单笔 billId 打开详情
+- [ ] 40075/40311/40084/42903/50212/50213/50405 有明确文案和恢复动作
 - [ ] 选择文本面板支持全选与复制，气泡内不触发系统选择菜单
 - [ ] Markdown 脚本不执行、远程图片不自动加载、链接新标签打开
 - [ ] 历史按时间倒序、标题 20 字、删除/清空需确认、50/200 上限生效

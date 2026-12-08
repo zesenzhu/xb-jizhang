@@ -114,9 +114,9 @@ void (async () => {
             'event: delta\ndata: {"content":"好"}\n\nevent: done\ndata: {"finishReason":"stop"}\n\n',
           ]);
         }) as typeof fetch,
-        onMeta: (model) => calls.push(`meta:${model}`),
+        onMeta: (meta) => calls.push(`meta:${meta.model}`),
         onDelta: (content) => calls.push(`delta:${content}`),
-        onDone: (reason) => calls.push(`done:${reason}`),
+        onDone: (event) => calls.push(`done:${event.finishReason}`),
       },
     );
     assert.deepEqual(calls, [
@@ -138,6 +138,32 @@ void (async () => {
       model: 'deepseek-chat',
       messages: [{ role: 'user', content: '你好' }],
     });
+  }
+
+  // 账本数据模式：请求体必须同时携带 dataAccess/ledgerId/includeNotes。
+  {
+    let capturedInit: RequestInit | undefined;
+    await streamAiChat(
+      {
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: 'sk-test',
+        model: 'deepseek-chat',
+        messages: [{ role: 'user', content: '这个月花了多少？' }],
+        dataAccess: true,
+        ledgerId: '7f1c2d9e-3b4a-4c5d-8e6f-1234567890ab',
+        includeNotes: true,
+      },
+      {
+        fetchImpl: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+          capturedInit = init;
+          return sseResponse(['event: done\ndata: {"finishReason":"stop"}\n\n']);
+        }) as typeof fetch,
+      },
+    );
+    const body = JSON.parse(String(capturedInit?.body)) as Record<string, unknown>;
+    assert.equal(body.dataAccess, true);
+    assert.equal(body.ledgerId, '7f1c2d9e-3b4a-4c5d-8e6f-1234567890ab');
+    assert.equal(body.includeNotes, true);
   }
 
   // 流开始前的 JSON 错误按业务码抛出，不能当成空响应。
@@ -190,7 +216,7 @@ void (async () => {
           }
           return sseResponse(['event: done\ndata: {"finishReason":"stop"}\n\n']);
         }) as typeof fetch,
-        onDone: (reason) => calls.push(`done:${reason}`),
+        onDone: (event) => calls.push(`done:${event.finishReason}`),
       },
     );
     assert.equal(refreshRequests, 1);
@@ -224,7 +250,7 @@ void (async () => {
         refreshSession: async () => {
           refreshCount += 1;
         },
-        onDone: (reason) => calls.push(`done:${reason}`),
+        onDone: (event) => calls.push(`done:${event.finishReason}`),
       },
     );
     assert.equal(refreshCount, 1);

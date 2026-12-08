@@ -1,4 +1,8 @@
-import type { AiChatRole, AiMessageStatus } from '@/lib/api/ai-types';
+import type {
+  AiChatRole,
+  AiCitation,
+  AiMessageStatus,
+} from '@/lib/api/ai-types';
 
 /** 当前设备上某个用户的生效配置；apiKey 只在这里持久化，不进入 Zustand。 */
 /**
@@ -14,6 +18,10 @@ export interface AiSettingsRecord {
   enabled: boolean;
   lastTestedAt: string | null;
   savedAt: string;
+  /** 第八期：是否允许 AI 读取当前绑定账本；默认关闭。 */
+  dataAccessEnabled?: boolean;
+  /** 第八期：是否允许备注进入检索和回答；仅数据模式生效。 */
+  includeNotes?: boolean;
 }
 
 /** 按用户和说明版本保存的隐私同意记录；退出登录不删除。 */
@@ -25,6 +33,9 @@ export interface AiConsentRecord {
   userId: string;
   version: string;
   agreedAt: string;
+  /** 第八期账本数据说明的版本与同意时间；与第七期通用同意共存。 */
+  ledgerVersion?: string;
+  ledgerAgreedAt?: string;
 }
 
 /**
@@ -40,6 +51,10 @@ export interface AiSessionRecord {
   createdAt: string;
   updatedAt: string;
   messageCount: number;
+  /** 第八期：会话绑定的账本；null/缺省表示第七期通用对话。 */
+  ledgerId?: string | null;
+  ledgerName?: string | null;
+  ledgerRole?: 'OWNER' | 'EDITOR' | 'VIEWER' | null;
 }
 
 /**
@@ -63,6 +78,11 @@ export interface AiMessageRecord {
   errorTitle?: string | null;
   errorMessage?: string | null;
   errorKind?: string | null;
+  /** 第八期：服务端生成的数据引用与数据截止时间。 */
+  citations?: AiCitation[] | null;
+  /** 只保存用户可读的工具进度摘要，不保存参数、SQL 或内部 ID。 */
+  toolSummary?: string[] | null;
+  dataAsOf?: string | null;
 }
 
 /** 导航和助手页共享的轻量摘要，刻意不包含 apiKey。 */
@@ -75,4 +95,8 @@ export interface AiSummary {
   hasConfig: boolean;
   model: string | null;
   consentAgreed: boolean;
+  /** 第八期：账本数据开关、备注开关和专用同意状态。 */
+  dataAccessEnabled: boolean;
+  includeNotes: boolean;
+  ledgerConsentAgreed: boolean;
 }
