@@ -9,6 +9,7 @@ import { useWorkspaceStore } from '@/store/workspaceStore';
 import { useUserAuthStore } from '@/store/userAuthStore';
 import { useOnlineStatusSync } from '@/lib/offline/use-online-status';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
+import { useAiBootstrap } from '@/lib/ai/use-ai-bootstrap';
 
 export function UserWorkspaceProvider({ children }: Readonly<{ children: React.ReactNode }>): React.JSX.Element {
   const currentLedgerId = useWorkspaceStore((state) => state.currentLedgerId);
@@ -17,6 +18,8 @@ export function UserWorkspaceProvider({ children }: Readonly<{ children: React.R
   // 离线性是全应用级事实，挂在这里保证所有用户页共享同一份状态。
   useOnlineStatusSync();
   useOfflineSync();
+  // AI 启用摘要供导航与助手页订阅；未登录或其他账号不会复用上一账号状态。
+  useAiBootstrap();
   const queryClient = useQueryClient();
   const ledgersQuery = useQuery({
     queryKey: queryKeys.ledgers.list(),

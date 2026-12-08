@@ -17,8 +17,16 @@ import type {
   QuerySnapshotRecord,
 } from './storage-types';
 
+import type {
+  AiConsentRecord,
+  AiMessageRecord,
+  AiSessionRecord,
+  AiSettingsRecord,
+} from './ai-storage-types';
+
 const DATABASE_NAME = 'xiaobao-jizhang-local';
-const DATABASE_VERSION = 2;
+/** v3：新增 AI 配置、同意、会话和消息仓库；既有仓库结构不变。 */
+const DATABASE_VERSION = 3;
 export const IMAGE_CACHE_LIMIT_BYTES = 100 * 1024 * 1024;
 export const TRANSACTION_SNAPSHOT_LIMIT = 500;
 
@@ -99,6 +107,28 @@ interface OfflineDatabase extends DBSchema {
       'by-user': string;
     };
   };
+  'ai-settings': {
+    key: string;
+    value: AiSettingsRecord;
+  };
+  'ai-consent': {
+    key: string;
+    value: AiConsentRecord;
+  };
+  'ai-sessions': {
+    key: string;
+    value: AiSessionRecord;
+    indexes: {
+      'by-user-updated': [string, string];
+    };
+  };
+  'ai-messages': {
+    key: string;
+    value: AiMessageRecord;
+    indexes: {
+      'by-user-session': [string, string];
+    };
+  };
 }
 
 type OfflineStoreName =
@@ -157,9 +187,28 @@ function getDatabase(): Promise<IDBPDatabase<OfflineDatabase>> {
         const store = database.createObjectStore('cache-metadata', { keyPath: 'cacheKey' });
         store.createIndex('by-user', 'userId');
       }
+      if (!database.objectStoreNames.contains('ai-settings')) {
+        database.createObjectStore('ai-settings', { keyPath: 'userId' });
+      }
+      if (!database.objectStoreNames.contains('ai-consent')) {
+        database.createObjectStore('ai-consent', { keyPath: 'userId' });
+      }
+      if (!database.objectStoreNames.contains('ai-sessions')) {
+        const store = database.createObjectStore('ai-sessions', { keyPath: 'key' });
+        store.createIndex('by-user-updated', ['userId', 'updatedAt']);
+      }
+      if (!database.objectStoreNames.contains('ai-messages')) {
+        const store = database.createObjectStore('ai-messages', { keyPath: 'key' });
+        store.createIndex('by-user-session', ['userId', 'sessionId']);
+      }
     },
   });
   return databasePromise;
+}
+
+/** 仅供同级存储模块复用；页面、Hook 和 API 层不得直接调用。 */
+export function getLocalDatabase(): Promise<IDBPDatabase<OfflineDatabase>> {
+  return getDatabase();
 }
 
 function snapshotKey(userId: string, ledgerId: string, kind: QuerySnapshotKind): string {

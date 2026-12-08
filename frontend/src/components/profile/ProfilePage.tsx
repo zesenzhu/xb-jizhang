@@ -23,6 +23,8 @@ import { Avatar } from '@/components/common/Avatar';
 import { AvatarUploadSheet } from '@/components/profile/AvatarUploadSheet';
 import { AvatarViewerSheet } from '@/components/profile/AvatarViewerSheet';
 import { deleteAvatarBlob } from '@/lib/offline/storage';
+import { clearAiDeviceData } from '@/lib/offline/ai-storage';
+import { useAiStore } from '@/store/aiStore';
 
 type Panel = 'profile' | 'security' | 'about' | 'cache' | null;
 
@@ -50,6 +52,27 @@ export function ProfilePage(): React.JSX.Element {
   const [isLoggingOut, setIsLoggingOut] = React.useState(false);
   const [avatarSheetOpen, setAvatarSheetOpen] = React.useState(false);
   const [avatarViewerOpen, setAvatarViewerOpen] = React.useState(false);
+  const [aiNotice, setAiNotice] = React.useState<string | null>(null);
+
+  // 助手页未开启时跳回“我的”，用一次性提示说明下一步；随后清理查询串避免刷新重复提示。
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('ai') !== 'disabled') return;
+    params.delete('ai');
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${query ? `?${query}` : ''}`,
+    );
+    // 放到下一轮事件循环再提示，避免在 effect 内同步 setState 触发级联渲染。
+    const timer = window.setTimeout(
+      () => setAiNotice('请先在「我的 - AI 助手」中完成配置并开启'),
+      0,
+    );
+    return () => window.clearTimeout(timer);
+  }, []);
 
   /**
    * 用户资料以服务端为准：登录响应里的 `nickname` 可能已经被其他设备改过。
@@ -72,7 +95,19 @@ export function ProfilePage(): React.JSX.Element {
   });
   const invitationCount = invitationsQuery.data?.length ?? 0;
 
-  const clearSessionAndRedirect = async (): Promise<void> => {
+  const clearSessionAndRedirect = async (
+    options: { clearAi?: boolean } = {},
+  ): Promise<void> => {
+    // 退出登录时按当前账号清除设备上的 AI 配置、Key 和会话；同意记录保留。
+    // 修改密码只终止会话、不删除 AI 配置，避免同一账号重新登录后还要重配。
+    if (user?.id && options.clearAi !== false) {
+      try {
+        await clearAiDeviceData(user.id, { includeHistory: true });
+      } catch {
+        // 本地存储不可用时不能阻塞退出；下次登录会重新读取。
+      }
+    }
+    useAiStore.getState().clear();
     queryClient.removeQueries({
       predicate: (query) => {
         const root = query.queryKey[0];
@@ -104,7 +139,7 @@ export function ProfilePage(): React.JSX.Element {
       changePassword({ currentPassword, newPassword }),
     onSuccess: async () => {
       // 服务端已吊销全部刷新会话：继续留在页面上只会拿到一串 401。
-      await clearSessionAndRedirect();
+      await clearSessionAndRedirect({ clearAi: false });
     },
   });
 
@@ -177,6 +212,13 @@ export function ProfilePage(): React.JSX.Element {
       onClick: () => router.push('/user/appearance'),
     },
     {
+      key: 'assistant',
+      label: 'AI 助手',
+      description: '配置模型并开启对话入口',
+      icon: 'assistant',
+      onClick: () => router.push('/user/assistant/settings'),
+    },
+    {
       key: 'invitations',
       label: '我的邀请',
       description: '查看别人发给你的账本邀请',
@@ -206,6 +248,7 @@ export function ProfilePage(): React.JSX.Element {
         entries={entries}
         invitationBadge={invitationCount > 0 ? invitationCount : null}
         isLoggingOut={isLoggingOut}
+        notice={aiNotice}
         onLogout={() => void handleLogout()}
         onViewAvatar={() => setAvatarViewerOpen(true)}
       />

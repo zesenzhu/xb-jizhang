@@ -4,11 +4,13 @@ import {
   getLoginRoute,
   getLoginRedirectUrl,
   getSafeRedirectTarget,
+  getVisiblePrimaryTabs,
   isAdminRoute,
   isUserRoute,
   shouldProtectRoute,
   isUserPrimaryTabRoute,
   getUserPrimaryTab,
+  USER_PRIMARY_TABS,
 } from '../src/lib/routing/routes';
 
 assert.equal(isUserRoute('/user'), true);
@@ -65,6 +67,29 @@ assert.equal(isUserPrimaryTabRoute('/user/invitations'), false);
 assert.equal(isUserPrimaryTabRoute('/user/login'), false);
 assert.equal(isUserPrimaryTabRoute('/user/register'), false);
 assert.equal(getUserPrimaryTab('/user/ledger/new'), null);
+
+// 第七期：AI 助手是一级页，设置页是二级页；导航项由启用状态过滤。
+assert.equal(isUserPrimaryTabRoute('/user/assistant'), true);
+assert.equal(isUserPrimaryTabRoute('/user/assistant/'), true);
+assert.equal(isUserPrimaryTabRoute('/user/assistant/settings'), false);
+assert.equal(getUserPrimaryTab('/user/assistant'), 'assistant');
+assert.deepEqual(
+  USER_PRIMARY_TABS.map((tab) => tab.key),
+  ['ledger', 'statistics', 'assistant', 'profile'],
+);
+assert.deepEqual(
+  getVisiblePrimaryTabs(false).map((tab) => tab.key),
+  ['ledger', 'statistics', 'profile'],
+);
+assert.deepEqual(
+  getVisiblePrimaryTabs(true).map((tab) => tab.key),
+  ['ledger', 'statistics', 'assistant', 'profile'],
+);
+assert.deepEqual(
+  getVisiblePrimaryTabs(true).map((tab) => tab.label),
+  ['账本', '统计', '助手', '我的'],
+);
+assert.equal(getVisiblePrimaryTabs(true)[2]?.route, '/user/assistant');
 
 console.log('route contract passed');
 

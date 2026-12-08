@@ -97,19 +97,42 @@ export function shouldProtectRoute(pathname: string): boolean {
 
 /**
  * 二期底部主导航固定为三项：账本、统计、我的（二期需求 5.1）。
+ * 第七期在 AI 助手开启且配置有效时增加第四个「助手」入口。
  *
  * 变化点：
  * - 移除独立「明细」入口，账本页即明细
  * - 移除底栏中央「记账」入口，记账只保留账本页 FAB
  * - 移除「资产」入口，二期没有资产功能
  */
-export type UserPrimaryTab = 'ledger' | 'statistics' | 'profile';
+export type UserPrimaryTab = 'ledger' | 'statistics' | 'assistant' | 'profile';
+
+export interface PrimaryTabDefinition {
+  key: UserPrimaryTab;
+  label: string;
+  route: string;
+  /** 仅当 AI 助手已开启且配置有效时显示。 */
+  requiresAssistant: boolean;
+}
+
+/** 主导航的唯一顺序事实源；移动端底栏与桌面顶部条都从这里派生。 */
+export const USER_PRIMARY_TABS: readonly PrimaryTabDefinition[] = [
+  { key: 'ledger', label: '账本', route: '/user', requiresAssistant: false },
+  { key: 'statistics', label: '统计', route: '/user/statistics', requiresAssistant: false },
+  { key: 'assistant', label: '助手', route: '/user/assistant', requiresAssistant: true },
+  { key: 'profile', label: '我的', route: '/user/profile', requiresAssistant: false },
+];
 
 export const USER_PRIMARY_TAB_ROUTES: Record<string, UserPrimaryTab> = {
   '/user': 'ledger',
   '/user/statistics': 'statistics',
+  '/user/assistant': 'assistant',
   '/user/profile': 'profile',
 };
+
+/** 按 AI 启用状态过滤主导航项，保持固定顺序；关闭时不留占位或禁用项。 */
+export function getVisiblePrimaryTabs(assistantEnabled: boolean): PrimaryTabDefinition[] {
+  return USER_PRIMARY_TABS.filter((tab) => assistantEnabled || !tab.requiresAssistant);
+}
 
 export function isUserPrimaryTabRoute(pathname: string): boolean {
   const normalized = pathname.replace(/\/$/, '') || '/';

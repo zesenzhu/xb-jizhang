@@ -19,6 +19,8 @@ export interface ProfileViewProps {
   entries: readonly ProfileEntry[];
   invitationBadge?: number | null;
   isLoggingOut: boolean;
+  /** 一次性提示（例如从助手页跳回时说明如何开启）。 */
+  notice?: string | null;
   onLogout: () => void;
   onViewAvatar: () => void;
 }
@@ -28,6 +30,7 @@ export function ProfileView({
   entries,
   invitationBadge,
   isLoggingOut,
+  notice,
   onLogout,
   onViewAvatar,
 }: ProfileViewProps): React.JSX.Element {
@@ -59,6 +62,15 @@ export function ProfileView({
       <div className="px-1 pt-2">
         <h1 className="text-xl font-bold text-text-main">我的</h1>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+        >
+          {notice}
+        </div>
+      )}
 
       {/* 用户卡 */}
       <div className="rounded-2xl border border-app-border bg-app-card p-5 space-y-4 shadow-xs">

@@ -5,6 +5,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import { toApiError } from './errors';
+import { resolveApiBaseUrl } from './api-base';
 import { createRefreshQueue } from './refresh-queue';
 
 interface RetriableRequestConfig extends InternalAxiosRequestConfig {
@@ -26,7 +27,7 @@ export function shouldSkipAuthRefresh(
 
 export function createApiClient(options: ApiClientOptions): AxiosInstance {
   const client = axios.create({
-    baseURL: process.env.NEXT_PUBLIC_API_URL ?? '/api',
+    baseURL: resolveApiBaseUrl(),
     timeout: 10000,
     withCredentials: true,
     headers: {
@@ -34,7 +35,7 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
     },
   });
   const refreshClient = axios.create({
-    baseURL: process.env.NEXT_PUBLIC_API_URL ?? '/api',
+    baseURL: resolveApiBaseUrl(),
     timeout: 10000,
     withCredentials: true,
     headers: {

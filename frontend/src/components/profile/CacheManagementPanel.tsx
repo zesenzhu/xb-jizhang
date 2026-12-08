@@ -12,6 +12,7 @@ import {
   getLocalCacheStats,
 } from '@/lib/offline/storage';
 import type { LocalCacheStats } from '@/lib/offline/storage-types';
+import { clearAiHistory } from '@/lib/offline/ai-storage';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -51,13 +52,24 @@ export function CacheManagementPanel(): React.JSX.Element {
 
   const runAction = async (kind: 'images' | 'snapshots' | 'all'): Promise<void> => {
     if (!userId) return;
-    if (kind === 'all' && !window.confirm('清理全部本地数据会删除未同步账单和待上传图片，确定继续吗？')) return;
+    if (
+      kind === 'all' &&
+      !window.confirm(
+        '清理全部本地数据会删除未同步账单、待上传图片和 AI 对话历史；AI 模型配置会保留。确定继续吗？',
+      )
+    ) {
+      return;
+    }
     setAction(kind);
     setError(null);
     try {
       if (kind === 'images') await clearImageCache(userId);
       if (kind === 'snapshots') await clearSyncedSnapshots(userId);
-      if (kind === 'all') await clearAllLocalData(userId);
+      if (kind === 'all') {
+        await clearAllLocalData(userId);
+        // AI 配置和 Key 有独立删除入口，这里只清历史，避免误删后无法继续对话。
+        await clearAiHistory(userId);
+      }
       const next = await getLocalCacheStats(userId);
       setStats(next);
       setSyncState({

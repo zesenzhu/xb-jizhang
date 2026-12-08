@@ -1,0 +1,439 @@
+'use client';
+
+import * as React from 'react';
+import { CheckCircle2, Loader2, Trash2 } from 'lucide-react';
+import { SecondaryLayout } from '@/components/layout/SecondaryLayout';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { BottomSheet, SHEET_BODY_SCROLL, SHEET_FOOTER } from '@/components/ui/bottom-sheet';
+import { ApiKeyField } from '@/components/ai/ApiKeyField';
+import { ModelPicker } from '@/components/ai/ModelPicker';
+import { fetchAiModels, testAiConnection } from '@/lib/api/ai-api';
+import { ApiRequestError } from '@/lib/api/errors';
+import { mapAiError, type AiErrorDisplay } from '@/lib/ai/ai-error';
+import { normalizeBaseUrl, previewModelsUrl, type BaseUrlErrorCode } from '@/lib/ai/normalize-base-url';
+import { AI_CONSENT_VERSION } from '@/lib/ai/consent';
+import { notifyAiChanged } from '@/lib/ai/ai-sync';
+import {
+  clearAiDeviceData,
+  getAiSettings,
+  loadAiSummary,
+  saveAiSettings,
+} from '@/lib/offline/ai-storage';
+import type { AiSettingsRecord } from '@/lib/offline/ai-storage-types';
+import { useAiStore } from '@/store/aiStore';
+import { useUserAuthStore } from '@/store/userAuthStore';
+import { cn } from '@/lib/utils';
+
+type BusyKind = 'models' | 'test' | 'save' | null;
+
+function baseUrlErrorMessage(code: BaseUrlErrorCode): string {
+  switch (code) {
+    case 'EMPTY':
+    case 'INVALID_URL':
+      return '请输入完整的绝对 URL，例如 https://api.example.com/v1';
+    case 'INSECURE_PROTOCOL':
+      return '仅支持 HTTPS 地址（开发环境可使用本机 http）';
+    case 'CREDENTIALS':
+      return '地址不能包含账号或密码';
+    case 'QUERY_OR_HASH':
+      return '地址不能包含查询参数或片段';
+    default:
+      return '接口地址无效';
+  }
+}
+
+export function AiSettingsPage(): React.JSX.Element {
+  const userId = useUserAuthStore((state) => state.currentUser?.id ?? null);
+  const setSummary = useAiStore((state) => state.setSummary);
+
+  const [settings, setSettings] = React.useState<AiSettingsRecord | null>(null);
+  const [loaded, setLoaded] = React.useState(false);
+  const [baseUrl, setBaseUrl] = React.useState('');
+  const [apiKey, setApiKey] = React.useState('');
+  const [model, setModel] = React.useState('');
+  const [models, setModels] = React.useState<string[]>([]);
+  const [manualMode, setManualMode] = React.useState(false);
+  const [enabled, setEnabled] = React.useState(false);
+  const [busy, setBusy] = React.useState<BusyKind>(null);
+  const [errors, setErrors] = React.useState<{
+    baseUrl?: string;
+    apiKey?: string;
+    model?: string;
+  }>({});
+  const [notice, setNotice] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<AiErrorDisplay | null>(null);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [deleteHistory, setDeleteHistory] = React.useState(true);
+  const [deleteBusy, setDeleteBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    void getAiSettings(userId)
+      .then((record) => {
+        if (cancelled) return;
+        setSettings(record);
+        setBaseUrl(record?.baseUrl ?? '');
+        setModel(record?.model ?? '');
+        setEnabled(record?.enabled ?? false);
+      })
+      .catch(() => {
+        if (!cancelled) setError(mapAiError({ kind: 'storage' }));
+      })
+      .finally(() => {
+        if (!cancelled) setLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const refreshSummary = React.useCallback(async (): Promise<void> => {
+    if (!userId) return;
+    setSummary(await loadAiSummary(userId, AI_CONSENT_VERSION));
+  }, [setSummary, userId]);
+
+  const effectiveKey = apiKey.trim().length > 0 ? apiKey.trim() : (settings?.apiKey ?? '');
+  const preview = normalizeBaseUrl(baseUrl);
+  const staleModel =
+    model.trim().length > 0 && models.length > 0 && !models.includes(model.trim());
+
+  const handleApiError = (cause: unknown): void => {
+    if (cause instanceof ApiRequestError) {
+      setError(mapAiError({ code: cause.code, httpStatus: cause.status }));
+      return;
+    }
+    setError(mapAiError({ kind: 'network' }));
+  };
+
+  // 获取模型只需要地址和 Key；测试连接/保存才要求模型。
+  const validate = (requireModel: boolean): { baseUrl: string; model: string } | null => {
+    const nextErrors: typeof errors = {};
+    const normalized = normalizeBaseUrl(baseUrl);
+    if (!normalized.ok) nextErrors.baseUrl = baseUrlErrorMessage(normalized.code);
+    if (effectiveKey.length === 0) nextErrors.apiKey = '请输入 API Key';
+    const trimmedModel = model.trim();
+    if (requireModel && trimmedModel.length === 0) nextErrors.model = '请选择或输入模型';
+    setErrors(nextErrors);
+    if (!normalized.ok || Object.keys(nextErrors).length > 0) return null;
+    return { baseUrl: normalized.baseUrl, model: trimmedModel };
+  };
+
+  const handleFetchModels = async (): Promise<void> => {
+    const valid = validate(false);
+    if (!valid || !userId) return;
+    setBusy('models');
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetchAiModels({
+        baseUrl: valid.baseUrl,
+        apiKey: effectiveKey,
+      });
+      setBaseUrl(response.baseUrl);
+      setModels(response.models);
+      setManualMode(response.models.length === 0);
+      if (response.models.length === 1 && response.models[0]) {
+        setModel(response.models[0]);
+      }
+      setNotice(
+        response.models.length === 0
+          ? '服务未返回模型，可手动输入模型名称'
+          : `已获取 ${response.models.length} 个模型`,
+      );
+    } catch (cause) {
+      handleApiError(cause);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleTest = async (saveAfterTest: boolean): Promise<void> => {
+    const valid = validate(true);
+    if (!valid || !userId) return;
+    setBusy(saveAfterTest ? 'save' : 'test');
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await testAiConnection({
+        baseUrl: valid.baseUrl,
+        apiKey: effectiveKey,
+        model: valid.model,
+      });
+      setBaseUrl(result.baseUrl);
+      setModel(result.model);
+
+      if (!saveAfterTest) {
+        setNotice(`连接成功 · ${result.model}`);
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const record: AiSettingsRecord = {
+        userId,
+        baseUrl: result.baseUrl,
+        model: result.model,
+        apiKey: effectiveKey,
+        enabled: settings?.enabled ?? false,
+        lastTestedAt: now,
+        savedAt: now,
+      };
+      await saveAiSettings(record);
+      setSettings(record);
+      setEnabled(record.enabled);
+      setApiKey('');
+      setNotice('配置已保存');
+      await refreshSummary();
+      notifyAiChanged(userId);
+    } catch (cause) {
+      handleApiError(cause);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleToggleEnabled = async (): Promise<void> => {
+    if (!userId) return;
+    if (!settings) {
+      setNotice('请先保存并测试配置，再开启 AI 助手');
+      return;
+    }
+    const nextEnabled = !enabled;
+    setError(null);
+    setNotice(null);
+    try {
+      const record: AiSettingsRecord = { ...settings, enabled: nextEnabled };
+      await saveAiSettings(record);
+      setSettings(record);
+      setEnabled(nextEnabled);
+      await refreshSummary();
+      notifyAiChanged(userId);
+    } catch {
+      setError(mapAiError({ kind: 'storage' }));
+    }
+  };
+
+  const handleDelete = async (): Promise<void> => {
+    if (!userId) return;
+    setDeleteBusy(true);
+    try {
+      await clearAiDeviceData(userId, { includeHistory: deleteHistory });
+      setSettings(null);
+      setBaseUrl('');
+      setApiKey('');
+      setModel('');
+      setModels([]);
+      setEnabled(false);
+      setDeleteOpen(false);
+      setDeleteHistory(true);
+      setNotice('配置已删除');
+      await refreshSummary();
+      notifyAiChanged(userId);
+    } catch {
+      setError(mapAiError({ kind: 'storage' }));
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const disabled = busy !== null;
+
+  return (
+    <SecondaryLayout title="AI 助手" subtitle="我的设置" fallbackBackUrl="/user/profile">
+      <div className="mx-auto max-w-md space-y-4">
+        <section className="rounded-2xl border border-app-border bg-app-card p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-text-main">启用 AI 助手</p>
+              <p className="mt-0.5 text-xs text-text-tertiary">
+                开启后底部导航显示「助手」入口
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={enabled}
+              aria-label="启用 AI 助手"
+              onClick={() => void handleToggleEnabled()}
+              disabled={!loaded || !settings}
+              className={cn(
+                'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                enabled ? 'bg-primary' : 'bg-app-border',
+                !settings ? 'opacity-50' : undefined,
+              )}
+            >
+              <span
+                className={cn(
+                  'absolute top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform',
+                  enabled ? 'left-[22px]' : 'left-0.5',
+                )}
+              />
+            </button>
+          </div>
+          {!loaded && (
+            <p className="mt-2 flex items-center gap-1.5 text-xs text-text-muted">
+              <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+              正在读取本机配置
+            </p>
+          )}
+        </section>
+
+        <section className="space-y-4 rounded-2xl border border-app-border bg-app-card p-4">
+          <div className="space-y-1.5">
+            <label htmlFor="ai-base-url" className="text-sm font-medium text-text-main">
+              接口地址（Base URL）
+            </label>
+            <Input
+              id="ai-base-url"
+              value={baseUrl}
+              onChange={(event) => setBaseUrl(event.target.value)}
+              placeholder="https://api.example.com/v1"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={disabled}
+              error={errors.baseUrl}
+            />
+            <p className="text-xs text-text-tertiary">例如 OpenAI、DeepSeek 或兼容网关</p>
+            {preview.ok && (
+              <p className="break-all text-xs text-text-muted">
+                实际请求：{previewModelsUrl(preview.baseUrl)}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium text-text-main">API Key</p>
+            <ApiKeyField
+              value={apiKey}
+              onChange={setApiKey}
+              savedKey={settings?.apiKey ?? null}
+              error={errors.apiKey}
+              disabled={disabled}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium text-text-main">模型</p>
+            <ModelPicker
+              models={models}
+              value={model}
+              onChange={setModel}
+              manualMode={manualMode}
+              onManualModeChange={setManualMode}
+              disabled={disabled}
+              stale={staleModel}
+              error={errors.model}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={() => void handleFetchModels()}
+              disabled={disabled}
+              isLoading={busy === 'models'}
+              loadingText="正在获取模型"
+            >
+              获取模型
+            </Button>
+          </div>
+        </section>
+
+        {notice && (
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          >
+            <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>{notice}</span>
+          </div>
+        )}
+
+        {error && (
+          <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            <p className="font-semibold">{error.title}</p>
+            <p className="mt-0.5">{error.message}</p>
+            <p className="mt-1 text-xs text-rose-700">{error.action}</p>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={() => void handleTest(false)}
+            disabled={disabled}
+            isLoading={busy === 'test'}
+            loadingText="正在测试连接"
+          >
+            测试连接
+          </Button>
+          <Button
+            type="button"
+            className="w-full"
+            onClick={() => void handleTest(true)}
+            disabled={disabled}
+            isLoading={busy === 'save'}
+            loadingText="正在保存并测试"
+          >
+            保存并测试
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full text-rose-600 hover:text-rose-700"
+            onClick={() => setDeleteOpen(true)}
+            disabled={disabled || !settings}
+          >
+            <Trash2 size={15} aria-hidden="true" />
+            删除配置
+          </Button>
+        </div>
+      </div>
+
+      <BottomSheet open={deleteOpen} onOpenChange={setDeleteOpen} title="删除配置">
+        <div className={SHEET_BODY_SCROLL}>
+          <p className="text-sm text-text-main">
+            将删除当前设备的接口地址、API Key、模型和启用状态，导航中的「助手」入口会隐藏。
+          </p>
+          <label className="mt-4 flex items-start gap-2 text-sm text-text-main">
+            <input
+              type="checkbox"
+              checked={deleteHistory}
+              onChange={(event) => setDeleteHistory(event.target.checked)}
+              className="mt-0.5 size-4 rounded border-app-border"
+            />
+            <span>
+              同时删除本地对话历史
+              <span className="block text-xs text-text-tertiary">
+                不勾选则保留历史，重新配置后仍可查看
+              </span>
+            </span>
+          </label>
+        </div>
+        <div className={cn(SHEET_FOOTER, 'flex gap-2')}>
+          <Button
+            type="button"
+            variant="outline"
+            className="flex-1"
+            onClick={() => setDeleteOpen(false)}
+            disabled={deleteBusy}
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            className="flex-1"
+            onClick={() => void handleDelete()}
+            isLoading={deleteBusy}
+            loadingText="正在删除"
+          >
+            删除
+          </Button>
+        </div>
+      </BottomSheet>
+    </SecondaryLayout>
+  );
+}

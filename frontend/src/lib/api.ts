@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { resolveApiBaseUrl } from '@/lib/api/api-base';
 import {
   getCurrentUser,
   loginUser,
@@ -22,7 +23,7 @@ export interface HealthResponse {
 }
 
 export const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL ?? '/api',
+  baseURL: resolveApiBaseUrl(),
   timeout: 10000,
   withCredentials: true,
   headers: {

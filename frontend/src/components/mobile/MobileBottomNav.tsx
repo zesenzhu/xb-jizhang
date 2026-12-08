@@ -2,40 +2,39 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { BarChart3, NotebookTabs, User } from 'lucide-react';
+import { BarChart3, NotebookTabs, Sparkles, User } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { UserPrimaryTab } from '@/lib/routing/routes';
+import {
+  getVisiblePrimaryTabs,
+  type PrimaryTabDefinition,
+  type UserPrimaryTab,
+} from '@/lib/routing/routes';
 
 export type NavTab = UserPrimaryTab;
 
-interface NavigationItem {
-  key: NavTab;
-  label: string;
-  icon: typeof NotebookTabs;
-  route: string;
-}
-
-/**
- * 二级页面（我的账本、账本设置、成员管理等）隐藏底栏；
- * 这里只渲染三项，记账入口在账本页 FAB，底栏不再有中央按钮。
- */
-const TABS: readonly NavigationItem[] = [
-  { key: 'ledger', label: '账本', icon: NotebookTabs, route: '/user' },
-  { key: 'statistics', label: '统计', icon: BarChart3, route: '/user/statistics' },
-  { key: 'profile', label: '我的', icon: User, route: '/user/profile' },
-];
+const ICONS: Record<UserPrimaryTab, typeof NotebookTabs> = {
+  ledger: NotebookTabs,
+  statistics: BarChart3,
+  assistant: Sparkles,
+  profile: User,
+};
 
 export interface MobileBottomNavProps {
   activeTab: NavTab;
+  /** AI 助手开启且配置有效时为四项；关闭时不留禁用项。 */
+  assistantEnabled?: boolean;
   onTabChange?: (tab: NavTab) => void;
   className?: string;
 }
 
 export function MobileBottomNav({
   activeTab,
+  assistantEnabled = false,
   onTabChange,
   className,
 }: MobileBottomNavProps): React.JSX.Element {
+  const tabs: PrimaryTabDefinition[] = getVisiblePrimaryTabs(assistantEnabled);
+
   return (
     <nav
       className={cn(
@@ -45,8 +44,8 @@ export function MobileBottomNav({
       aria-label="底部主导航"
     >
       <div className="flex h-16 items-center justify-around px-2">
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
+        {tabs.map((tab) => {
+          const Icon = ICONS[tab.key];
           const isActive = activeTab === tab.key;
 
           return (
@@ -64,7 +63,7 @@ export function MobileBottomNav({
               <Icon size={20} strokeWidth={isActive ? 2.4 : 1.8} />
               <span
                 className={cn(
-                  'mt-1 text-[11px]',
+                  'mt-1 whitespace-nowrap text-[11px]',
                   isActive ? 'font-semibold text-primary' : 'font-normal',
                 )}
               >
