@@ -89,8 +89,11 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # AI 对话使用 SSE：必须关闭缓冲和压缩，并给足模型首包等待时间。
         proxy_buffering off;
-        proxy_read_timeout 60s;
+        proxy_cache off;
+        proxy_read_timeout 300s;
+        gzip off;
     }
 
     # ---------- Service Worker：必须短缓存，否则新版本永远不生效 ----------
