@@ -43,10 +43,15 @@ export function Avatar({
 }: AvatarProps): React.JSX.Element {
   const [loaded, setLoaded] = React.useState<{ key: string; url: string } | null>(null);
   const [failedKey, setFailedKey] = React.useState<string | null>(null);
+  // 缩略图请求或解码失败后，按“目标用户 + 头像版本”记住降级，下次直接读原图。
+  const [originalFallbackFor, setOriginalFallbackFor] = React.useState<string | null>(null);
   const objectUrlsRef = React.useRef<Map<string, string>>(new Map());
   const context = ledgerId ? (`ledger:${ledgerId}` as const) : 'own';
+  const fallbackIdentity = `${targetUserId}:${avatar?.version ?? ''}`;
+  const useOriginal = originalFallbackFor === fallbackIdentity;
+  const effectiveSize = useOriginal ? 'original' : imageSize;
   const resourceKey = avatar
-    ? `${viewerUserId ?? 'anonymous'}:${context}:${targetUserId}:${avatar.version}:${imageSize}`
+    ? `${viewerUserId ?? 'anonymous'}:${context}:${targetUserId}:${avatar.version}:${effectiveSize}`
     : 'empty';
   const displayName = name.trim() || '用户';
   const initial = displayName.slice(0, 1).toUpperCase();
@@ -58,33 +63,45 @@ export function Avatar({
       return () => undefined;
     }
 
-    const load = async (): Promise<void> => {
+    // 读取指定规格：先查本地缓存，未命中再请求受保护的头像接口，并写回缓存。
+    const loadSize = async (
+      size: 'thumbnail' | 'original',
+    ): Promise<{ blob: Blob; fromCache: boolean }> => {
       const cached = await readAvatarBlob(
         viewerUserId,
         context,
         targetUserId,
         avatar.version,
-        imageSize,
+        size,
       ).catch(() => null);
-      const blob = cached ?? (
-        ledgerId
-          ? await getLedgerMemberAvatar(ledgerId, targetUserId, imageSize, avatar.version)
-          : await getOwnUserAvatar(imageSize, avatar.version)
-      );
-      if (!cached) {
-        await saveAvatarBlob({
-          cacheKey: avatarCacheKey(viewerUserId, context, targetUserId, avatar.version, imageSize),
-          userId: viewerUserId,
-          context,
-          targetUserId,
-          version: avatar.version,
-          size: imageSize,
-          blob,
-          mimeType: blob.type || 'image/jpeg',
-          sizeBytes: blob.size,
-          lastAccessedAt: new Date().toISOString(),
-          createdAt: new Date().toISOString(),
-        }).catch(() => undefined);
+      if (cached) return { blob: cached, fromCache: true };
+      const blob = ledgerId
+        ? await getLedgerMemberAvatar(ledgerId, targetUserId, size, avatar.version)
+        : await getOwnUserAvatar(size, avatar.version);
+      await saveAvatarBlob({
+        cacheKey: avatarCacheKey(viewerUserId, context, targetUserId, avatar.version, size),
+        userId: viewerUserId,
+        context,
+        targetUserId,
+        version: avatar.version,
+        size,
+        blob,
+        mimeType: blob.type || 'image/jpeg',
+        sizeBytes: blob.size,
+        lastAccessedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+      }).catch(() => undefined);
+      return { blob, fromCache: false };
+    };
+
+    const load = async (): Promise<void> => {
+      let blob: Blob;
+      try {
+        blob = (await loadSize(effectiveSize)).blob;
+      } catch (error) {
+        // 线上历史头像可能缺少缩略图对象，但原图仍可读；降级用原图，避免列表只剩首字。
+        if (effectiveSize !== 'thumbnail') throw error;
+        blob = (await loadSize('original')).blob;
       }
       const nextUrl = URL.createObjectURL(blob);
       if (cancelled) {
@@ -110,7 +127,7 @@ export function Avatar({
         objectUrls.delete(resourceKey);
       }
     };
-  }, [avatar, context, imageSize, ledgerId, resourceKey, targetUserId, viewerUserId]);
+  }, [avatar, context, effectiveSize, ledgerId, resourceKey, targetUserId, viewerUserId]);
 
   const imageUrl = loaded?.key === resourceKey ? loaded.url : null;
   const failed = failedKey === resourceKey;
@@ -132,7 +149,14 @@ export function Avatar({
           src={imageUrl}
           alt=""
           className="size-full object-cover"
-          onError={() => setFailedKey(resourceKey)}
+          onError={() => {
+            // 缩略图能下载但解码失败时同样降级到原图；原图也失败才回退首字。
+            if (imageSize === 'thumbnail' && !useOriginal) {
+              setOriginalFallbackFor(fallbackIdentity);
+              return;
+            }
+            setFailedKey(resourceKey);
+          }}
         />
       ) : loading ? (
         <Loader2 className="size-4 animate-spin" aria-hidden="true" />

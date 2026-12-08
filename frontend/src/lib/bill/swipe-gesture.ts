@@ -33,3 +33,40 @@ export function offsetForSwipe(direction: SwipeDirection, manageActionCount = 2)
   if (direction === 'left') return -manageActionCount * 80;
   return 0;
 }
+
+export interface SwipeLimits {
+  /** 左侧操作区总宽度（正数）。 */
+  left: number;
+  /** 右侧操作区宽度（正数）。 */
+  right: number;
+}
+
+/**
+ * 限制拖动位移，超出操作区后只保留少量阻尼，避免整行被拖飞。
+ */
+export function clampSwipeOffset(
+  offset: number,
+  limits: SwipeLimits,
+  resistance = 0.2,
+): number {
+  // 该方向没有可用操作时不产生任何位移，避免“能拖动但没有按钮”。
+  if (offset > 0 && limits.right <= 0) return 0;
+  if (offset < 0 && limits.left <= 0) return 0;
+  if (offset > limits.right) return limits.right + (offset - limits.right) * resistance;
+  if (offset < -limits.left) return -limits.left + (offset + limits.left) * resistance;
+  return offset;
+}
+
+/**
+ * 松手后的吸附方向：超过操作区宽度的 40% 视为打开，否则收回。
+ * 返回 null 表示回到关闭态。
+ */
+export function resolveSwipeRelease(
+  offset: number,
+  limits: SwipeLimits,
+  openRatio = 0.4,
+): SwipeDirection {
+  if (limits.right > 0 && offset >= limits.right * openRatio) return 'right';
+  if (limits.left > 0 && offset <= -limits.left * openRatio) return 'left';
+  return null;
+}

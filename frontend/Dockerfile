@@ -16,6 +16,9 @@ COPY package.json pnpm-lock.yaml ./
 COPY . .
 ARG NEXT_PUBLIC_API_URL=/api
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+# 发布流水线在 tag 构建时注入；空值回退 package.json 版本
+ARG APP_VERSION=
+ENV APP_VERSION=${APP_VERSION}
 RUN pnpm run build
 
 FROM node:22-alpine AS runner

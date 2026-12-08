@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ProfileEntryList, type ProfileEntry } from '@/components/profile/ProfileEntryList';
 import { LogOut } from 'lucide-react';
+import { APP_VERSION_LABEL } from '@/lib/version';
 import { Avatar } from '@/components/common/Avatar';
 import type { UserAvatarDescriptor } from '@/lib/api/auth-types';
 
@@ -141,7 +142,7 @@ export function ProfileView({
 
       {/* 版本与安全小字 */}
       <div className="text-center space-y-1 py-2">
-        <p className="text-xs text-text-tertiary">小宝记账 · v2.0</p>
+        <p className="text-xs text-text-tertiary">小宝记账 · {APP_VERSION_LABEL}</p>
         <p className="text-[11px] text-text-tertiary">
           数据本地缓存与端到端传输加密保护
         </p>

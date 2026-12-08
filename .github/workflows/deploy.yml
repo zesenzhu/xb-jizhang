@@ -187,7 +187,9 @@ jobs:
           push: true
           tags: ${{ steps.image.outputs.ref }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          build-args: NEXT_PUBLIC_API_URL=/api
+          build-args: |
+            NEXT_PUBLIC_API_URL=/api
+            APP_VERSION=${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
   deploy:
     needs: [verify, detect, build-backend, build-frontend]

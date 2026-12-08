@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { NextConfig } from 'next';
 
 /**
@@ -9,8 +11,24 @@ import type { NextConfig } from 'next';
  */
 const apiProxyTarget = process.env.DEV_API_PROXY_TARGET?.trim();
 
+/**
+ * 版本来源：发布流水线在 tag 构建时传入 APP_VERSION（值即 tag 名），
+ * 其余情况回退 frontend/package.json 的 version。
+ * 通过 `env` 内联给客户端，构建完成后版本固定，运行期不再读取环境变量。
+ */
+const packageJson = JSON.parse(
+  readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
+) as { version: string };
+const tagVersion = process.env.APP_VERSION?.trim();
+const appVersion = tagVersion && tagVersion.length > 0 ? tagVersion : packageJson.version;
+const appVersionSource = tagVersion && tagVersion.length > 0 ? 'tag' : 'package';
+
 const nextConfig: NextConfig = {
   output: 'standalone',
+  env: {
+    NEXT_PUBLIC_APP_VERSION: appVersion,
+    NEXT_PUBLIC_APP_VERSION_SOURCE: appVersionSource,
+  },
   async rewrites() {
     if (!apiProxyTarget) return [];
     return [

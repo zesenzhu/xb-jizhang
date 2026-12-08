@@ -24,6 +24,7 @@ import { AvatarUploadSheet } from '@/components/profile/AvatarUploadSheet';
 import { AvatarViewerSheet } from '@/components/profile/AvatarViewerSheet';
 import { deleteAvatarBlob } from '@/lib/offline/storage';
 import { clearAiDeviceData } from '@/lib/offline/ai-storage';
+import { APP_VERSION, APP_VERSION_LABEL, APP_VERSION_SOURCE } from '@/lib/version';
 import { useAiStore } from '@/store/aiStore';
 
 type Panel = 'profile' | 'security' | 'about' | 'cache' | null;
@@ -444,6 +445,10 @@ export function ProfilePage(): React.JSX.Element {
         title="帮助与关于"
       >
         <div className={cn(SHEET_BODY_SCROLL_ALONE, 'space-y-3 text-xs leading-relaxed text-text-muted')}>
+          <p>
+            <span className="font-medium text-text-main">当前版本</span>：{APP_VERSION_LABEL}
+            <span className="ml-1">（{APP_VERSION_SOURCE === 'tag' ? '发布标签' : 'package.json'}：{APP_VERSION}）</span>
+          </p>
           <p>
             <span className="font-medium text-text-main">小宝记账</span>
             ：专注个人与共享账本的收支记录，金额一律以「分」为最小单位，前端不做二次聚合。

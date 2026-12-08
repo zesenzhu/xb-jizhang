@@ -2,9 +2,9 @@
 title: 前端设计索引
 type: index
 status: review
-version: 0.8
+version: 0.9
 owner: 小宝
-updatedAt: 2026-12-07
+updatedAt: 2026-12-08
 related:
   - ../文档索引.md
   - ../迭代/第六期记账效率与个人资料/前端技术方案.md
@@ -50,6 +50,12 @@ related:
 | 我的邀请 | `/user/invitations` | [我的邀请.md](./我的邀请.md) | 三期改造（详情卡 + 列表就地响应） |
 | AI 助手 | `/user/assistant`、`/user/assistant/settings` | [AI助手.md](./AI助手.md) | 第七期已实现，待真实联调 |
 | 筛选面板 | `/user` 浮层 | 见本文「筛选模型」 | 二期已交付 |
+
+## 版本展示
+
+- 「我的」页底部与「帮助与关于」展示当前构建版本。
+- 版本来源：发布流水线在 tag 构建时把 tag 名传入 `APP_VERSION`；其余构建取 `frontend/package.json` 的 `version`。
+- `next.config.ts` 在构建时注入 `NEXT_PUBLIC_APP_VERSION` 与 `NEXT_PUBLIC_APP_VERSION_SOURCE`，客户端只读构建期常量，运行期不依赖环境变量。
 
 ## 第七期前端总控
 
